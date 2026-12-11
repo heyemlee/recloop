@@ -216,7 +216,12 @@ VERSIONS = {
         ),
         Version(
             "27K",
-            Archive("KuaiRand-27K.tar.gz", 9_892_191_178, "3e3c799a24e2d23a4d2c757fbf9adf59"),
+            Archive(
+                "KuaiRand-27K.tar.gz",
+                9_892_191_178,
+                "3e3c799a24e2d23a4d2c757fbf9adf59",
+                "b8a8a5b777e564202cff6b96676959ee0d6baccc7ad7376bcb4af6767362d41b",
+            ),
             unpacked_bytes=46_000_000_000,
             files=_files("27k", standard_parts=2, statistic_parts=3),
             standard_rows=322_278_385,
