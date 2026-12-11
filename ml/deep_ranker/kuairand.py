@@ -202,7 +202,12 @@ VERSIONS = {
     for v in (
         Version(
             "1K",
-            Archive("KuaiRand-1K.tar.gz", 1_135_436_720, "6b0b9c8222d67fcd4c676218edca3f1f"),
+            Archive(
+                "KuaiRand-1K.tar.gz",
+                1_135_436_720,
+                "6b0b9c8222d67fcd4c676218edca3f1f",
+                "dfaafbb5fd16e9e6d2f9a6adaa4ea25df20a14bc26a90961c136e26c00a7bb2c",
+            ),
             unpacked_bytes=4_300_000_000,
             files=_files("1k"),
             standard_rows=11_713_045,
@@ -220,7 +225,12 @@ VERSIONS = {
         ),
         Version(
             "Pure",
-            Archive("KuaiRand-Pure.tar.gz", 47_432_272, "0820331067a3784d9691136f772b35a7"),
+            Archive(
+                "KuaiRand-Pure.tar.gz",
+                47_432_272,
+                "0820331067a3784d9691136f772b35a7",
+                "c814bf6f3624c0cfae83c57de3df26b2ed206e5c57bab4c4dcbfabbabe20cbf0",
+            ),
             unpacked_bytes=194_000_000,
             files=_files("pure"),
             standard_rows=1_436_609,

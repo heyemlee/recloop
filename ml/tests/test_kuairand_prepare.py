@@ -107,6 +107,14 @@ def test_prepare_reports_what_is_wrong_with_the_data(tmp_path):
         "exact_copies": 1,
         "keys_with_differing_rows": 1,
     }
+    # The exact copy is dropped, the conflicting row kept; the other checks still see both.
+    assert standard["exact_copies_dropped"] == 1
+    assert sum(standard["outputs"].values()) == standard["rows"] - 1
+    day = pq.read_table(
+        tmp_path / "out" / "KuaiRand-1K" / "logs" / "standard" / f"{first[col['date']]}.parquet"
+    ).to_pandas()
+    same = day[(day.user_id == int(first[col["user_id"]])) & (day.time_ms == int(first[col["time_ms"]]))]  # fmt: skip
+    assert sorted(same.is_click) == [0, 1]
     lv = standard["long_view"]
     assert lv["rows"] == standard["rows"] - 1 and lv["agree"] == lv["rows"] - 1
     assert report["log_columns"]["play_time_ms"]["nulls"] == 1

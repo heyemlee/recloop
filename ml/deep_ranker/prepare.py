@@ -18,6 +18,13 @@ tables are read as strings and converted the same way (a column that is not nume
 string). Rows keep the files' order; each goes to the file of its own `date`, and a date outside
 its CSV's range (the name's 4_22_to_5_08) is counted.
 
+Exact copies (a row equal in every field to an earlier one) are dropped, the first kept
+(design §24.2); an exact copy has the same `date`, so this is done one day's file at a time.
+Rows that share (user_id, video_id, time_ms) but differ are kept. The checks below describe the
+CSVs as read, copies included; `outputs` and `exact_copies_dropped` describe what was written.
+The labels are the CSVs' own columns, never re-derived: the checks only measure how they agree
+with the README's definitions.
+
 Checks (prepare.json), per log:
   * rows per CSV against the manifest of `download`; rows and label counts per day; nulls;
   * time: how often `date` / `hourmin` are time_ms's day and hour in Beijing time (UTC+8) or
@@ -400,6 +407,20 @@ def write_log(files: list[Path], src: Path, schema: pa.Schema, out: Path):
     return stats, per_file, outputs
 
 
+def drop_exact_copies(out: Path, schema: pa.Schema) -> tuple[int, dict[str, int]]:
+    """Rewrite each day's file without the rows that repeat an earlier one in every field."""
+    dropped, outputs = 0, {}
+    for path in sorted(out.glob("*.parquet")):
+        df = pq.read_table(path).to_pandas()
+        keep = ~df.duplicated()
+        if not keep.all():
+            table = pa.Table.from_pandas(df[keep], schema=schema, preserve_index=False)
+            pq.write_table(table, path, compression=COMPRESSION)
+        dropped += int((~keep).sum())
+        outputs[path.stem] = int(keep.sum())
+    return dropped, outputs
+
+
 # --- the run -------------------------------------------------------------------------------
 
 
@@ -433,19 +454,24 @@ def run(version: str, raw: Path = paths.KUAIRAND, out: Path = paths.KUAIRAND_PRE
     manifest = _manifest_rows(raw, spec)
     logs, frames = {}, {}
     for name, kind in LOGS.items():
-        stats, per_file, outputs = write_log(csvs(kind), src, schema, stage / "logs" / name)
+        stats, per_file, _ = write_log(csvs(kind), src, schema, stage / "logs" / name)
         for rel, info in per_file.items():
             expected = None if manifest is None else manifest.get(rel)
             info |= {"manifest_rows": expected, "same": expected == info["rows"]}
         frames[name] = stats.frame()
+        dups = duplicates(frames[name])
+        dropped, outputs = drop_exact_copies(stage / "logs" / name, schema)
+        if dropped != dups["exact_copies"]:  # the row hash and pandas disagree on what a copy is
+            raise SystemExit(f"logs/{name}: dropped {dropped} rows, {dups['exact_copies']} exact copies")  # fmt: skip
         logs[name] = {
             "files": per_file,
             "rows": sum(i["rows"] for i in per_file.values()),
             **stats.report(),
-            "duplicates": duplicates(frames[name]),
+            "duplicates": dups,
+            "exact_copies_dropped": dropped,
             "outputs": outputs,
         }
-        print(f"wrote     logs/{name}: {logs[name]['rows']:,} rows in {len(outputs)} files", flush=True)  # fmt: skip
+        print(f"wrote     logs/{name}: {sum(outputs.values()):,} rows in {len(outputs)} files ({dropped:,} exact copies dropped)", flush=True)  # fmt: skip
 
     report = {
         "version": version,

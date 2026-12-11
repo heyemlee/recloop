@@ -70,7 +70,12 @@ def _archive(tmp_path, version: str = "1K", **kw) -> tuple[bytes, kr.Version]:
         kind: sum(_data_rows(root / rel, kr.COLUMNS[kind]) for rel in spec.files[kind])
         for kind in ("standard_log", "random_log", "user_features")
     }
-    archive = dataclasses.replace(spec.archive, size=len(data), md5=hashlib.md5(data).hexdigest())
+    archive = dataclasses.replace(
+        spec.archive,
+        size=len(data),
+        md5=hashlib.md5(data).hexdigest(),
+        sha256=hashlib.sha256(data).hexdigest(),
+    )
     pinned = dataclasses.replace(
         spec,
         archive=archive,
