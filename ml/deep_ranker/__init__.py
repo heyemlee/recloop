@@ -12,9 +12,12 @@ SASRec's), compared with LambdaRank on the same candidates and protocol.
   kuairand    the dataset: Zenodo archives (size, MD5), files, columns, labels, statistics
   download    fetch, verify, unpack and check a version: `make kuairand` (KUAIRAND=1K|27K|Pure)
   synthetic   a small KuaiRand-shaped dataset for tests and local runs
+  prepare     CSV -> Parquet by day, with the checks: `make kuairand-prepare` (1K, Pure)
+  split       the time split (history / train / valid / test, random exposures apart)
   ddp_check   a two-GPU machine's versions and kernels, and DDP with one and two processes
               (standalone: it runs with the training machine's own torch)
 
 Data: data/raw/kuairand/ (RECLOOP_KUAIRAND_DIR moves it) holds the archives, the unpacked
-KuaiRand-<version>/ directories and what `download` found in them (KuaiRand-<version>.json).
+KuaiRand-<version>/ directories and what `download` found in them (KuaiRand-<version>.json);
+data/processed/kuairand/KuaiRand-<version>/ the Parquet, prepare.json and split.json.
 """

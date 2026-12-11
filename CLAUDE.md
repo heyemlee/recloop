@@ -118,6 +118,7 @@ ml/                         Python 3.12 uv project (own .venv); run modules from
   deep_ranker/              (in progress) the deep multi-task ranker: kuairand (the dataset's
                             pins, files, columns, labels), download (`make kuairand`), synthetic
                             (a small KuaiRand-shaped dataset for tests and local runs),
+                            prepare (CSV -> Parquet + checks), split (the time split),
                             ddp_check (a two-GPU machine's versions, kernels and a DDP run)
   tests/
 minionerec/                 Python 3.12 uv project (own .venv, Apple Silicon only): MiniOneRec's
@@ -183,6 +184,9 @@ make data          # fetch + checksum inputs, re-run MiniOneRec preprocessing, e
                    # text embeddings (bge-small-en-v1.5)
 make kuairand      # KuaiRand from Zenodo (KUAIRAND=1K | Pure | 27K): download (resumable), MD5,
                    # unpack, check against the README -> data/raw/kuairand (RECLOOP_KUAIRAND_DIR)
+make kuairand-prepare  # KUAIRAND=1K | Pure: CSV -> Parquet by day + checks (prepare.json), then
+                       # the time split (split.json) -> data/processed/kuairand/KuaiRand-<version>
+make kuairand-split    # the split again (SPLIT_FLAGS="--train-from ... --valid-from ... --test-from")
 make ingest        # migrations + items (text_emb, simulated stock) / users into PostgreSQL
 make train         # SASRec grid on train/valid (CPU, ~11 min) -> artifacts/models/sasrec
 make paper-sasrec  # re-run MiniOneRec's sasrec.py on the split (~18 min; make eval picks it up)
@@ -816,6 +820,24 @@ interpreter at exit: `ORT_DISABLE_TELEMETRY=1` (Makefile, model-server image, `m
 - Tests (`ml/tests/test_deep_ranker.py`) and local runs use `ml.deep_ranker.synthetic`: the
   same files and columns with random values (long_view per its definition, Beijing-time
   `date` / `hourmin` as in the README's example row); a fake opener serves synthetic archives.
+- `make kuairand-prepare` (`prepare.py`, 1K and Pure): logs/standard/ and logs/random/ with one
+  Parquet file per `date` (rows in file order), users.parquet, videos.parquet; the statistic
+  files are not converted. Types are declared (LOG_TYPES, USER_TYPES, VIDEO_TYPES): a first pass
+  reads the logs as doubles and checks every declared integer column is integral and fits; one
+  that is not stays wider (int64, else double) and prepare.json says so. prepare.json: rows per
+  CSV against the manifest, rows and labels per day, nulls, whether `date` / `hourmin` are
+  time_ms's Beijing or UTC day and hour (truncated or rounded), long_view against its
+  definition, is_click against a valid play per tab, duplicates on (user_id, video_id,
+  time_ms) (exact copies vs differing rows), is_rand per log, random exposures also in the
+  standard log, users / videos missing from the tables. It keeps the keys in memory (~32 B a
+  row). Output is staged and renamed at the end; the same input gives the same bytes.
+- `split.py`: `Split` (date ranges, inclusive: history 04-08..04-21, train 04-22..05-03, valid
+  05-04..05-05, test 05-06..05-08; tentative until the data is checked), `files` / `read` (a
+  log's date files in a range); random exposures are never training rows (random_valid /
+  random_test: the unbiased sets). split.json: per part rows, users, videos, label rates, the
+  share of rows whose user / video has no earlier standard exposure (and, for valid and test,
+  none in train). Tests: `ml/tests/test_kuairand_prepare.py` (problems written into synthetic
+  CSVs).
 - `ml/deep_ranker/ddp_check.py` checks a two-GPU machine with its own torch (torch, numpy and the
   standard library only): versions (Python, torch, CUDA, cuDNN, NCCL, driver, PCIe, peer access),
   each GPU's capability against torch's arch list plus a real matmul and fp16 autocast matmul;

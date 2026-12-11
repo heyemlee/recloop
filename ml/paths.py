@@ -53,3 +53,5 @@ VERIFY_JSON = PROCESSED / "verify.json"
 # KuaiRand (ml/deep_ranker): the archives and their unpacked directories. RECLOOP_KUAIRAND_DIR
 # moves them to another disk (KuaiRand-27K takes about 56 GB while it unpacks).
 KUAIRAND = Path(os.environ.get("RECLOOP_KUAIRAND_DIR") or RAW / "kuairand")
+# ml.deep_ranker.prepare's Parquet (KuaiRand-<version>/) and split.json.
+KUAIRAND_PREPARED = PROCESSED / "kuairand"

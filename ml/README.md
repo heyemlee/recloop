@@ -10,4 +10,6 @@ up to 1M items, and incremental index updates): `make ann` writes `docs/results/
 
 `deep_ranker/` (in progress) is the deep multi-task ranker on KuaiRand: `make kuairand` downloads,
 verifies and checks the dataset; `synthetic` writes a small KuaiRand-shaped copy for tests;
-`ddp_check.py` checks a two-GPU machine (versions, kernels, DDP with one and two processes).
+`prepare.py` (`make kuairand-prepare`) converts a version to Parquet with its checks and
+`split.py` writes the time split; `ddp_check.py` checks a two-GPU machine (versions, kernels, DDP
+with one and two processes).
