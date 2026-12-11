@@ -174,6 +174,9 @@ def _kernels(index: int) -> dict:
         return {"ok": False, "error": str(e).strip().splitlines()[0][:300]}
 
 
+_ENV_PREFIXES = ("NCCL_", "TORCH_NCCL_", "CUDA_VISIBLE_DEVICES", "OMP_NUM_THREADS")
+
+
 def environment() -> dict:
     cuda = torch.cuda.is_available()
     arch = torch.cuda.get_arch_list() if cuda else []
@@ -206,6 +209,7 @@ def environment() -> dict:
         "gpus": gpus,
         "peer_access": peers,
         "nvidia_smi": _nvidia_smi(),
+        "env": {k: v for k, v in sorted(os.environ.items()) if k.startswith(_ENV_PREFIXES)},
         "topology": _run(["nvidia-smi", "topo", "-m"]) if gpus else None,
         "cpus": os.cpu_count(),
         "memory_gb": _memory_gb(),
@@ -396,8 +400,12 @@ def launch(processes: int, vocab: int, args, script: Path) -> dict:
             f"--nproc_per_node={processes}", "--local_addr=127.0.0.1", str(script),
             "--worker", "--result", str(result), *_passthrough(args, vocab),
         ]  # fmt: skip
+        # NCCL's warnings land in the output kept for a failed launch.
+        env = {**os.environ, "NCCL_DEBUG": os.environ.get("NCCL_DEBUG", "WARN")}
         t0 = time.monotonic()
-        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        p = subprocess.Popen(
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env
+        )
         try:
             out, _ = p.communicate(timeout=args.timeout)
             error = None if p.returncode == 0 and result.exists() else error_line(out)
@@ -495,7 +503,7 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument("--history", type=int, default=50, help="history items per sample")
     p.add_argument("--seed", type=int, default=SEED)
     p.add_argument("--no-amp", action="store_true", help="fp32 on the GPU (default: fp16 autocast)")
-    p.add_argument("--timeout", type=int, default=900, help="seconds per launch")
+    p.add_argument("--timeout", type=int, default=300, help="seconds per launch")
     p.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--vocab", type=int, help=argparse.SUPPRESS)
     p.add_argument("--result", help=argparse.SUPPRESS)
