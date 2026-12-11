@@ -1,6 +1,7 @@
 """The time split of a prepared KuaiRand version, and what each part holds.
 
-The parts are ranges of the logs' `date` (inclusive; tentative until the data is checked):
+The parts are ranges of the logs' `date` (inclusive; design §24.2, tentative until the data is
+checked):
 
   history   04-08 .. 04-21   standard exposures, for sequences and counts only
   train     04-22 .. 05-03   standard exposures: the training rows

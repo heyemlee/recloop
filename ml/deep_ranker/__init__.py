@@ -1,5 +1,6 @@
-"""Deep multi-task ranker (in progress): PyTorch DCN-v2 + target attention + MMoE that predicts
-click, long view and like for each candidate, every score calibrated.
+"""Deep multi-task ranker (M8, docs/design.md §24; in progress): PyTorch DCN-v2 + target
+attention + MMoE that predicts click, long view and like for each candidate, every score
+calibrated.
 
 Its multi-task data is KuaiRand (`kuairand`): every log row is an exposure with its labels, and
 a log of randomly exposed videos gives an evaluation set free of the recommender's exposure

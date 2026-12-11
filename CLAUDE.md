@@ -115,7 +115,7 @@ ml/                         Python 3.12 uv project (own .venv); run modules from
   ann/                      ANN benchmark (FAISS Flat / IVF / HNSW / IVF-PQ) and index updates
   experiment/               bucketing (Python twin of serving/internal/experiment)
   nearline/                 keys, worker: the nearline generation worker (M7, Redis side)
-  deep_ranker/              (in progress) the deep multi-task ranker: kuairand (the dataset's
+  deep_ranker/              (M8, in progress) the deep multi-task ranker: kuairand (the dataset's
                             pins, files, columns, labels), download (`make kuairand`), synthetic
                             (a small KuaiRand-shaped dataset for tests and local runs),
                             prepare (CSV -> Parquet + checks), split (the time split),
@@ -790,16 +790,16 @@ interpreter at exit: `ORT_DISABLE_TELEMETRY=1` (Makefile, model-server image, `m
   SAMPLES_FLAGS="--complete-through <traffic end + 30 min>"`, `make nearline-report`, `make
   minionerec`.
 
-## Deep multi-task ranker (in progress)
+## Deep multi-task ranker (M8, in progress)
 
-- `ml/deep_ranker/`: PyTorch DCN-v2 + target attention + MMoE predicting click, long view and like
-  per candidate, each calibrated. Its multi-task data is KuaiRand; Office Products has reviews
-  only (no exposures, watch time or likes). The KuaiRand model stays offline, with an ONNX
-  latency test only: its videos are not the store's items, and 1K's video embeddings alone are
-  ~1.1 GB, above the model server's 1 GB limit (and a release keeps up to 3 versions loaded). The
-  store gets a single-task version trained on Office Products (no MMoE, item embeddings
-  initialised from SASRec's) on LambdaRank's candidates, split and protocol, reported whatever the
-  result.
+- `ml/deep_ranker/` (design §24; its phases and their completion criteria: §24.5): PyTorch
+  DCN-v2 + target attention + MMoE predicting click, long view and like per candidate, each
+  calibrated. Its multi-task data is KuaiRand; Office Products has reviews only (no exposures,
+  watch time or likes). The KuaiRand model stays offline, with an ONNX latency test only: its
+  videos are not the store's items, and 1K's video embeddings alone are ~1.1 GB, above the model
+  server's 1 GB limit (and a release keeps up to 3 versions loaded). The store gets a single-task
+  version trained on Office Products (no MMoE, item embeddings initialised from SASRec's) on
+  LambdaRank's candidates, split and protocol, reported whatever the result.
 - KuaiRand: Zenodo record 10439422 (CC BY 4.0; the GitHub repository is CC BY-SA 4.0). Versions
   1K (1,000 users, 11,713,045 standard + 43,028 random exposures), Pure (27,285 users, only the
   7,583 videos of the random pool: 1,436,609 + 1,186,059) and 27K (27,285 users, 32,038,725

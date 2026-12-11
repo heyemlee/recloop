@@ -1,6 +1,6 @@
-"""Check a two-GPU machine before the deep ranker trains there (KuaiRand-27K on two T4s with
-DDP): the versions, whether every GPU runs this torch's kernels, NCCL, and short DDP runs of a
-ranker-shaped model with one process and then with two.
+"""Check a two-GPU machine before the deep ranker trains there (design §24.3: KuaiRand-27K on
+two T4s with DDP): the versions, whether every GPU runs this torch's kernels, NCCL, and short
+DDP runs of a ranker-shaped model with one process and then with two.
 
 Standalone: torch, numpy and the standard library only, so it runs with the training machine's
 own torch (not ml/uv.lock's), from a clone or as a single copied file:

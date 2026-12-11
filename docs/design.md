@@ -20,13 +20,14 @@
 | 模型与离线 | Python：PyTorch、FAISS、LightGBM；model-server 走 gRPC | 模型生态在 Python；gRPC 会把 deadline 跨服务传过去 |
 | 存储与消息 | PostgreSQL（+ pgvector）、Redis、Redpanda（Kafka API） | 业务数据和账本在 PostgreSQL；派生状态在 Redis；事件日志可以重放 |
 | 两个深挖 | A：推荐接口的延迟预算与降级（§5）<br>B：广告计费正确性（§9.3–9.4） | A 是通用的后端能力，能产出实测数字；B 是广告系统里最核心的正确性问题 |
-| 运行环境 | 一台 M4 Pro MacBook（12 核 / 24GB），不需要独立 GPU；开发用 docker compose，部署演示用本地 Kubernetes（kind，§23）；容器限 CPU / 内存 | 数字可复现比规模大更重要；MiniOneRec 只做推理，用 Mac 的 GPU（MPS）就能跑（§11） |
+| 运行环境 | 一台 M4 Pro MacBook（12 核 / 24GB），不需要独立 GPU；开发用 docker compose，部署演示用本地 Kubernetes（kind，§23）；容器限 CPU / 内存；M8 的 KuaiRand-27K 在两张 T4 上训练（§24.3） | 数字可复现比规模大更重要；MiniOneRec 只做推理，用 Mac 的 GPU（MPS）就能跑（§11） |
 
 **版本**
 
 - **v1**：一个完整闭环 + 两个深挖 + 一组可信实验（离线对比表、延迟曲线、计费不变量、A/B 报告），最后部署到本地 Kubernetes
 - **v2**：对话导购 Agent。只依赖 v1 的公开接口，需要时可以提前
 - **v3**：MiniOneRec 作为一路生成式召回，回答"对哪类用户有用、代价多少"
+- **v4**：深度多目标排序（M8，§24）：在 KuaiRand 上同时预测点击、长播、点赞；Office Products 上的单目标版接进线上，和 LightGBM 比
 
 每个里程碑结束都是能演示、有结果的状态。
 
@@ -38,7 +39,7 @@
 2. **在线服务**：有延迟预算、超时降级、熔断和缓存；模型和索引能安全发布、能回滚。
 3. **事件与计费正确**：重复投递、乱序、消费者崩溃时，计数和扣费依然正确。
 4. **实验可信**：稳定分流；每次曝光和点击都能追溯到实验分组和模型版本；有 A/A 校验。
-5. **模型接入**：能把新模型（SASRec、LightGBM、MiniOneRec）接进线上，并量化效果、延迟和成本。
+5. **模型接入**：能把新模型（SASRec、LightGBM、MiniOneRec、M8 的深度排序）接进线上，并量化效果、延迟和成本。
 
 **非目标**
 
@@ -62,6 +63,7 @@
 - MiniOneRec 只公开了 Industrial 和 Office 两个 checkpoint（基于 Qwen2.5-1.5B-Instruct），它的 SID 只覆盖这批商品。换数据就得自己训练，README 写的是 4–8 张 A100/H100。没有 GPU，就只能用现成的 checkpoint。
 - 同一个测试集上，论文报告的 SASRec 数字可以用来校验我们自己的评测代码（§11）。
 - 规模方面的结论来自压测（QPS、P99、事件量），不来自商品数。向量检索的规模问题用单独的 ANN 基准讨论（§4.6）。
+- M8 的多目标排序另用 KuaiRand（§24.2）：它有曝光、播放时长和点赞，Office Products 没有。那边训的模型不进商店。
 
 ### 2.2 模拟世界
 
@@ -206,6 +208,10 @@ flowchart LR
   - 训练数据用**验证期**构造：候选 = 召回结果，正例 = 真实的下一个商品。召回模型用训练期训练，排序模型用验证期，免得排序器学到召回模型在自己训练数据上偏高的分数。
   - pCTR 的训练样本和来自日志的特征（商品近 1h / 24h 点击率），由 Spark 作业从事件日志拼出来（§7.5）。
   - 作为新 bundle 版本走灰度发布（§6），用 A/B 和 RRF 比较。
+- **M8：深度排序**（§24）
+  - Office Products 上是单目标的 DCN-v2 + target attention：item embedding 用 SASRec 的初始化，候选、训练数据和评估协议都和 LambdaRank 一样。
+  - 多目标（MMoE：点击、长播、点赞）只在 KuaiRand 上做，那边的模型不进商店。
+  - 和 M4 一样作为新 bundle 走灰度发布，用 A/B 和 LightGBM 比较。
 
 ### 4.4 过滤与重排
 
@@ -774,6 +780,7 @@ recloop/
 | **v1 完成** | ≈ 10 周 | 英文 README、演示视频、仓库公开（§22） | |
 | **M6 Agent** | 1.5 周 | §10 | `agent.md` |
 | **M7 MiniOneRec** | 2 周 | §11 | `minionerec.md` |
+| **M8 深度多目标排序** | 6 个阶段 | §24：KuaiRand 上的 DCN-v2 + target attention + MMoE；Office Products 上的单目标版接进线上 | §24.5 每个阶段的完成标准 |
 
 **每个里程碑的结果**
 
@@ -784,6 +791,7 @@ recloop/
 - M5：Kubernetes 上的滚动发布、自动扩缩容和故障恢复。
 - M6：硬约束满足率、每次对话成本、和无 LLM 基线的对比。
 - M7：生成式召回对哪类用户有用、代价多少。
+- M8：深度多目标排序在 KuaiRand 上比基线好多少、每一块的贡献、多目标之间的跷跷板；Office Products 上和 LambdaRank 的对比；上线后的延迟。
 
 **v1 明确不做**：真实登录、支付和物流；搜索排序优化（搜索只服务 Agent）；多机部署和云上托管的 Kubernetes；pacing、outbox、hedged request、Bloom filter（可选，或只讨论）。
 
@@ -802,7 +810,7 @@ recloop/
 | 范围膨胀 | 每个里程碑有完成标准和"不做"清单；深挖只做两个 |
 | 模拟数据说服力不够 | 模型效果以离线指标为主；模拟只用来验证系统；README 写清边界 |
 | 商品量小 | 不夸大规模；规模问题用 ANN 基准和 §17 讨论 |
-| 没有独立 GPU | v1、v2 用不到 GPU；MiniOneRec 推理在 Mac 上用 MPS 跑；只有可选的训练才租卡，并设花费上限 |
+| 没有独立 GPU | v1、v2 用不到 GPU；MiniOneRec 推理在 Mac 上用 MPS 跑；只有可选的训练才租卡，并设花费上限；M8 的 KuaiRand-1K 在 Mac 上用 MPS 训，27K 在两张 T4 上训（§24.3） |
 | 笔记本压测噪声大 | 容器限资源，每组跑 3 次取中位数，写明机器型号 |
 | Kubernetes 占内存、拖进度 | 开发一直用 compose；kind 只在 M5 和录演示时起 |
 
@@ -989,6 +997,13 @@ recloop/
 | 2026-11-11 | 前端按一套统一的视觉重做（§22.1）：浅灰底、白色大圆角卡片、胶囊形控件，只有一个紫色，用在每页的主操作上；首页顶部是当前推荐里前 10 个自然位商品的浮动轮播，下面是搜索栏和用户切换；搜索栏不做关键词搜索，输入的内容交给对话导购（`/chat?q=`）；召回来源、位置和模型版本只在 Debug 打开时显示 | 原来的页面只求能用，演示时观感差。商品目录不变（办公用品），轮播用的是数据集自带的白底商品图。轮播不单独上报曝光：曝光仍由下面的商品卡上报，同一个 impression_id 不会记两次；点击轮播里的商品和点击它的商品卡是同一个事件；赞助位不进轮播 |
 | 2026-11-11 | README 重写：一句话定位、8 条要点、架构、技术栈、运行、文档链接，里程碑长段落删掉；架构图改成带动画的 SVG（`docs/render_architecture.py` 生成 `docs/architecture.svg`）；演示改成动画 WebP（`docs/demo.webp`，取代 `docs/demo.gif`） | 看仓库的人先看到重点，细节在 `docs/architecture.md` 和 `docs/results/`。演示在改版后的界面上用 Playwright 重录（开发环境的服务，1440×900，183 帧，约 24 秒，2.4 MB，`img2webp` 合成），内容是首页轮播、切换用户、调试面板、商品页、从搜索栏问导购 |
 | 2026-11-12 | 首页浮动区不再直接取推荐的前 10 个：浏览器里给第一页每个自然位商品的图片打分（缩成 32×32 看边缘是否白底、主体占比、长宽比、对比度、是否一整块），白底且主体饱满的进浮动位，其余白底图补位，两侧卡片用剩下的商品；用户切换按钮只显示分类名的第一个词，排成一行；`docs/demo.webp` 重录 | 目录的图片是 2018 年商品页的原图，带背景的照片和细长的笔浮在页面上很难看，和设计稿差距大。只换展示哪几件，不换目录也不改推荐结果：下面的列表仍是完整的推荐顺序，曝光仍只由列表上报 |
+| 2026-12-11 | 加 M8：深度多目标排序（§24），多目标的数据用 KuaiRand | Office Products 只有评论，没有曝光、播放时长和点赞；KuaiRand 每行是一次曝光，带这三类标签，还有随机曝光日志，可以做没有曝光偏差的评估 |
+| 2026-12-11 | KuaiRand 上训的模型不进商店，只做离线的 ONNX 推理延迟测试；商店接 Office Products 上训的版本（§24.2） | 视频的 id 和特征与商店的商品对不上；1K 版的视频 embedding 约 1.1 GB，超过模型服务容器 1 GB 的上限，注册表还要同时加载最多 3 个版本（§6） |
+| 2026-12-11 | Office Products 版只做单目标，不带 MMoE；item embedding 用 SASRec 的初始化；候选、数据划分和评估协议和 LambdaRank 一样；比不过 LambdaRank 也照写 | 那边只有一个目标（下一个评论的商品）；验证期 4,866 条里目标落在候选中的只有 2,536 条，item embedding 从零学不起来；协议一样才能直接比 |
+| 2026-12-11 | 不用 KuaiRand 的 `video_features_statistic_*` | 整个月的统计，包含评估期，用了会泄漏标签 |
+| 2026-12-11 | KuaiRand-27K 先截断词表或哈希，再在两张 T4 上用 DDP 训；训练用训练机器自带的 torch，ONNX 在本地用 `ml/uv.lock` 锁定的 torch 导出（§24.3） | 3,204 万个视频 × 64 维的 embedding 加上 Adam 的状态约 25 GB，超过单卡的 16 GB；DDP 每张卡放一份完整模型，不省显存。导出和逐行核对与现有 bundle 一样 |
+| 2026-12-11 | rank 层实验里不认识的 ranker 名字改成报错，不再悄悄用 RRF（M8 阶段 5） | 现在拼错或还没支持的名字会让实验看起来在跑新模型，实际是 RRF |
+| 2026-12-11 | M8 按阶段推进，一个阶段达到完成标准再进下一个（§24.5） | 后一个阶段要用前一个的结果：数据核对完才能定切分，基线定了才知道深度模型好多少 |
 
 **待定（当前默认）**
 
@@ -998,7 +1013,7 @@ recloop/
 
 ## 20. 下一步
 
-M0–M7 都已完成，结果见 README 和 `docs/results/`。留到 v1 之后的事在 §19 里注明了。
+M0–M7 都已完成，结果见 README 和 `docs/results/`。M8（深度多目标排序，§24）在做，按 §24.5 的阶段推进。留到 v1 之后的事在 §19 里注明了。
 
 ## 21. 用现成的 vs 自己写
 
@@ -1150,6 +1165,73 @@ M0–M7 都已完成，结果见 README 和 `docs/results/`。留到 v1 之后�
   - 对话导购要么关掉，要么设每日调用上限，否则 API 费用不可控。
   - 限流；演示数据定时重置。
 
+## 24. 深度多目标排序（M8）
+
+### 24.1 做什么
+
+- 把排序从 LightGBM 换成 PyTorch 深度模型，由三块组成：
+  - **DCN-v2**：显式的特征交叉。
+  - **Target attention**：以候选为 query，对用户最近的行为做 attention（DIN 的做法）。
+  - **MMoE**：几个共享专家，每个任务一个 gate，同时预测点击、长播、点赞。
+- 每个目标的分数都校准，评估里报校准误差。
+- 复用已有的链路，不重写：bundle、模型服务（gRPC）、Go api、灰度发布（§6）、A/B（带 A/A 和 SRM 检查，§8）。
+
+### 24.2 两套数据
+
+| | KuaiRand | Office Products |
+|---|---|---|
+| 用途 | 多目标排序的主要结果 | 和 LambdaRank 比单目标排序；接进线上 |
+| 标签 | 每行一次曝光：点击、长播、点赞 | 只有评论：下一个评论的商品 |
+| 模型 | DCN-v2 + target attention + MMoE | 不带 MMoE；item embedding 用 SASRec 的初始化 |
+| 进不进商店 | 不进，只做离线的 ONNX 推理延迟测试 | 进：新 bundle，走灰度发布和 A/B |
+
+- **KuaiRand**（Gao 等，CIKM 2022；Zenodo 10439422，CC BY 4.0）：快手 2022-04-08 到 05-08 的日志，三个版本：
+  - 1K：1,000 个用户，1,171 万次标准曝光，43,028 次随机曝光；
+  - Pure：27,285 个用户，只含随机池里的 7,583 个视频，143.7 万次标准曝光，118.6 万次随机曝光；
+  - 27K：27,285 个用户、3,204 万个视频，3.22 亿次标准曝光，118.6 万次随机曝光，解压后 46 GB。
+  - `make kuairand` 下载，核对大小、MD5 和 README 里的列与行数。数据不进仓库。
+- **标签**（README 的定义）：`is_click` 在双列界面是点击，在单列界面是有效播放；`long_view` 是播放时长不短于 min(视频时长, 18 秒)；`is_like` 是点赞。
+- **随机曝光**：`is_rand` 标出随机干预放进来的视频，`log_random_*` 是这部分曝光。它没有推荐系统带来的曝光偏差，单独做一份无偏测试集。1K 里只有 43,028 行（17 天），测试期的 3 天约 7,600 行，所以 1K 上的无偏指标照报并注明样本小，定论看 27K。
+- **不用的特征**：`video_features_statistic_*` 是整个月的统计，包含评估期，用了会泄漏标签。特征只用曝光当时已知的信息。
+- **切分**：按时间切，不随机切。暂定 04-08..04-21 只当历史（行为序列、到当时为止的计数），训练 04-22..05-03，验证 05-04..05-05，测试 05-06..05-08；随机曝光不进训练。日期在阶段 1 核对真实数据（时区、每天的行数）后定下。
+- **评估**：每个目标报 AUC、GAUC、log loss、ECE；按（用户, 天）分组报 NDCG@10。普通测试集和随机曝光测试集各报一份；区间用按用户的 bootstrap，模型之间报配对差值（和 §4.3 的离线评估一样）。
+- **Office Products 那一版**：商品、候选（RRF 的 300 个）、训练数据划分（召回在训练期拟合，排序在验证期训）和评估协议（`offline.md`）都和 LambdaRank 一样，才能直接比。它的训练数据很少：验证期 4,866 条里目标落在候选中的只有 2,536 条，所以 item embedding 不从零学，用 SASRec 的初始化。结果是多少写多少，比不过 LambdaRank 也照写。
+- **为什么 KuaiRand 的模型不进商店**：视频的 id 和特征与商店的商品对不上；1K 版的视频 embedding 就有约 1.1 GB（437 万 × 64 维 fp32），超过模型服务容器 1 GB 的上限，注册表还要同时加载最多 3 个版本（§6）。
+- 只有离线评估和模拟流量（§2.2），没有真实线上流量，报告里如实写。
+
+### 24.3 在哪训练
+
+- 1K 版在 Mac 上用 MPS 训。
+- 27K 的 embedding 放不进一张 16 GB 的 T4：3,204 万 × 64 维 fp32 约 8.2 GB，加上 Adam 的两份状态约 25 GB。DDP 每张卡放一份完整模型，两张卡也不省显存。所以先截断词表（按出现次数，冷门视频并进少数几个桶）或者哈希，再在两张 T4 上用 DDP 做数据并行，记加速比。
+- 27K 的样本由 Spark 作业生成：和样本拼接（§7.5）用同一个镜像，资源（CPU、内存、shuffle 分区、临时目录）做成参数。
+- 训练用训练机器自带的 torch；ONNX 在本地用 `ml/uv.lock` 锁定的 torch 导出，和现有 bundle 一样逐行核对。
+
+### 24.4 上线（Office Products 版）
+
+- 模型服务按 bundle 里记的模型类型分派（LightGBM 或深度模型），新旧版本才能同时加载，灰度发布和回滚照常（§6）。
+- `RankResponse` 加上每个目标的分数；api 加新的 ranker 名字。rank 层实验里不认识的 ranker 名字直接报错（现在会悄悄用 RRF）。
+- 和 M4 一样：新 bundle 先 5% 灰度再全量，A/B 对 LightGBM（先做 A/A 和 SRM 检查）；在同样的压测下报延迟（§5.2）。
+
+### 24.5 阶段
+
+按顺序做，一个阶段达到完成标准再进下一个。
+
+| 阶段 | 内容 | 完成标准 |
+|---|---|---|
+| 1 数据 | 下载 Pure 和 1K，27K 先只下载校验；钉住压缩包的 SHA-256；在两张 T4 上核对版本，跑一个双卡 DDP 小脚本；数据处理（CSV → Parquet，带检查）和时间切分 | Pure、1K 的检查通过，行数和 README 一致或写明差异；27K 压缩包校验通过；T4 上的 Python、torch、CUDA、NCCL 版本有记录，双卡 DDP 跑通、两张卡结束时参数一致；数据处理在 1K 和 Pure 上跑通，时区、标签定义、每天的行数、重复行核对过，切分日期定下 |
+| 2 基线和评估 | 历史点击率、LR、LightGBM 三个基线，每个目标一份；评估脚本（§24.2） | 指标有单元测试（AUC、log loss 和 scikit-learn 一致）；1K 上的基线表由生成器写进 `docs/results/`，重跑一致 |
+| 3 深度模型（1K） | embedding + MLP → DCN-v2 → target attention → MMoE，每加一块做一次消融；多目标权重和跷跷板分析；校准 | 消融表（相对上一步和相对 LightGBM 的配对差值，带区间，两个测试集）；跷跷板分析；校准前后的 ECE |
+| 4 规模化（27K） | KuaiRand 的 Spark 作业；处理 27K；词表截断或哈希；两张 T4 上用 DDP 训练 | Spark 作业和阶段 1 的数据处理在同一份合成数据上产出一致；27K 的行数核对过；27K 的结果进报告，带单卡和双卡的吞吐、加速比；ONNX 和 PyTorch 逐行一致 |
+| 5 上线（Office Products 版） | 不认识的 ranker 名字报错；模型服务按类型分派，proto 加每个目标的分数，api 加新的 ranker；训练 Office Products 版并和 LambdaRank 比；灰度发布、A/B、压测；KuaiRand 版的离线推理延迟 | `offline.md` 有新模型的一行和它与 LambdaRank 的配对差值；一次灰度到全量、一次回滚有记录；A/B 报告（A/A、SRM 通过）；同样压测下的延迟；KuaiRand 版的推理延迟 |
+| 6 收尾 | 消融总表、技术报告、README 和架构图；本节按实际结果定稿 | 报告都由生成器写、重跑一致；README 写清两套数据各自的结论 |
+
+### 24.6 不做
+
+- FSDP、TorchRec 的 embedding 分片：DDP 只解决数据并行，词表压到单卡放得下就不需要分片。
+- KuaiRand 上训的模型不接进商店（§24.2）。
+
 ## 参考
 
+- KuaiRand：Gao 等，*KuaiRand: An Unbiased Sequential Recommendation Dataset with Randomly Exposed Videos*，CIKM 2022 · [Zenodo](https://zenodo.org/records/10439422) · [GitHub](https://github.com/chongminggao/KuaiRand)
+- M8 的模型：DCN-v2（Wang 等，WWW 2021，arXiv:2008.13535）· MMoE（Ma 等，KDD 2018）· DIN（Zhou 等，KDD 2018，arXiv:1706.06978）· PLE（Tang 等，RecSys 2020，"跷跷板"的说法出自这篇）
 - MiniOneRec：[GitHub](https://github.com/AkaliKong/MiniOneRec) · [Hugging Face checkpoint](https://huggingface.co/kkknight/MiniOneRec) · [论文 arXiv:2510.24431](https://arxiv.org/abs/2510.24431)
