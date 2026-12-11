@@ -115,6 +115,10 @@ ml/                         Python 3.12 uv project (own .venv); run modules from
   ann/                      ANN benchmark (FAISS Flat / IVF / HNSW / IVF-PQ) and index updates
   experiment/               bucketing (Python twin of serving/internal/experiment)
   nearline/                 keys, worker: the nearline generation worker (M7, Redis side)
+  deep_ranker/              (in progress) the deep multi-task ranker: kuairand (the dataset's
+                            pins, files, columns, labels), download (`make kuairand`), synthetic
+                            (a small KuaiRand-shaped dataset for tests and local runs),
+                            ddp_check (a two-GPU machine's versions, kernels and a DDP run)
   tests/
 minionerec/                 Python 3.12 uv project (own .venv, Apple Silicon only): MiniOneRec's
                             evaluate.py + evaluate.py.patch on MPS (upstream, generate, cost);
@@ -156,7 +160,8 @@ agent/                      Python 3.12 uv project (own .venv): the shopping ass
   chat, server              ChatService (one turn -> events), FastAPI POST /v1/chat (SSE, :18083)
   eval/                     cases.jsonl (150, generated), harness, metrics, judge, report,
                             chat_latency (the chat path through the running services)
-data/        (ignored) raw/ downloads, hf/ model files, processed/ outputs of `make data`
+data/        (ignored) raw/ downloads (raw/kuairand/: KuaiRand's archives, unpacked versions and
+             their manifests), hf/ model files, processed/ outputs of `make data`
 third_party/ (ignored) MiniOneRec and SASRec.pytorch clones
 artifacts/   (ignored) models/sasrec, models/ranker, models/pctr, bundles/<version> +
              bundles/current, eval/, e2e/, logs/, samples/ (raw/, impressions/, train/, meta/),
@@ -176,6 +181,8 @@ make up            # images + compose up --wait (event pipeline and monitoring t
 make images        # cross-compile api, aggregator, billing into .cache/linux, build recloop/go:dev
 make data          # fetch + checksum inputs, re-run MiniOneRec preprocessing, export, verify,
                    # text embeddings (bge-small-en-v1.5)
+make kuairand      # KuaiRand from Zenodo (KUAIRAND=1K | Pure | 27K): download (resumable), MD5,
+                   # unpack, check against the README -> data/raw/kuairand (RECLOOP_KUAIRAND_DIR)
 make ingest        # migrations + items (text_emb, simulated stock) / users into PostgreSQL
 make train         # SASRec grid on train/valid (CPU, ~11 min) -> artifacts/models/sasrec
 make paper-sasrec  # re-run MiniOneRec's sasrec.py on the split (~18 min; make eval picks it up)
@@ -778,3 +785,44 @@ interpreter at exit: `ORT_DISABLE_TELEMETRY=1` (Makefile, model-server image, `m
   `sim.gen_ab --seconds 3600 --concurrency 4` (worker `--max-batch 2`), `make samples
   SAMPLES_FLAGS="--complete-through <traffic end + 30 min>"`, `make nearline-report`, `make
   minionerec`.
+
+## Deep multi-task ranker (in progress)
+
+- `ml/deep_ranker/`: PyTorch DCN-v2 + target attention + MMoE predicting click, long view and like
+  per candidate, each calibrated. Its multi-task data is KuaiRand; Office Products has reviews
+  only (no exposures, watch time or likes). The KuaiRand model stays offline, with an ONNX
+  latency test only: its videos are not the store's items, and 1K's video embeddings alone are
+  ~1.1 GB, above the model server's 1 GB limit (and a release keeps up to 3 versions loaded). The
+  store gets a single-task version trained on Office Products (no MMoE, item embeddings
+  initialised from SASRec's) on LambdaRank's candidates, split and protocol, reported whatever the
+  result.
+- KuaiRand: Zenodo record 10439422 (CC BY 4.0; the GitHub repository is CC BY-SA 4.0). Versions
+  1K (1,000 users, 11,713,045 standard + 43,028 random exposures), Pure (27,285 users, only the
+  7,583 videos of the random pool: 1,436,609 + 1,186,059) and 27K (27,285 users, 32,038,725
+  videos: 322,278,385 + 1,186,059; 46 GB unpacked), all 2022-04-08 .. 05-08. `kuairand.py` pins
+  each archive's size and MD5 (the record's; Zenodo has no SHA-256; the first verified download
+  prints the SHA-256 to pin) and the README (chongminggao/KuaiRand `f8dbf667`): file names,
+  columns, statistics. Zenodo answers Range requests (206), so downloads resume.
+- Every log row is an exposure. Labels (README): `is_click` = a click in the two-column UI, a
+  valid play (>= 7 s, or the whole video if shorter) in the single-column UI; `long_view` =
+  play_time_ms >= min(duration_ms, 18 s); `is_like`. `is_rand` marks the random intervention's
+  videos (`log_random_*`): the evaluation set without the recommender's exposure bias. The
+  `video_features_statistic_*` files are per-video averages over the whole month, evaluation
+  days included: not usable as features (leakage).
+- `make kuairand` writes data/raw/kuairand/KuaiRand-<version>/ and KuaiRand-<version>.json
+  (archive checksums, each file's size, header and rows, counts against the README). A missing
+  file or column fails; a count that differs from the README is recorded. Free space is checked
+  first; `--delete-archive` drops the archive afterwards (27K peaks at ~56 GB while unpacking).
+- Tests (`ml/tests/test_deep_ranker.py`) and local runs use `ml.deep_ranker.synthetic`: the
+  same files and columns with random values (long_view per its definition, Beijing-time
+  `date` / `hourmin` as in the README's example row); a fake opener serves synthetic archives.
+- `ml/deep_ranker/ddp_check.py` checks a two-GPU machine with its own torch (torch, numpy and the
+  standard library only): versions (Python, torch, CUDA, cuDNN, NCCL, driver, PCIe, peer access),
+  each GPU's capability against torch's arch list plus a real matmul and fp16 autocast matmul;
+  then a ranker-shaped toy model (dense embedding gradients, fp16 autocast + GradScaler) under
+  DDP with 1 and 2 processes for each vocabulary (1M: ~256 MB all-reduced per step; 50K: mostly
+  compute): samples/s, peak memory, equal parameters on every rank, speedup, all_reduce times ->
+  JSON. Launches are `torchrun --standalone --local_addr=127.0.0.1`: without it torchrun
+  advertises `socket.getfqdn()`, on macOS `::1`'s reverse name, and the workers hang. `--cpu` is a
+  gloo smoke run (it binds local ports: outside the sandbox); `ml/tests/test_ddp_check.py` runs
+  in one process.

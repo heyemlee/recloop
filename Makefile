@@ -97,7 +97,8 @@ TOOL_PKGS := github.com/bufbuild/buf/cmd/buf google.golang.org/protobuf/cmd/prot
 	agent-eval-llm-smoke serve-agent agent-latency train-ranker spark-image samples test-samples \
 	train-pctr pctr-report collect release-drill release-report ab ab-report clean-processed \
 	clean-artifacts kind-tools kind-up kind-images kind-data deploy kind-status deploy-runs \
-	deploy-rollout deploy-hpa deploy-keda deploy-drill deploy-report deploy-smoke kind-down lint-deploy
+	deploy-rollout deploy-hpa deploy-keda deploy-drill deploy-report deploy-smoke kind-down lint-deploy \
+	kuairand
 
 help: ## List targets
 	@grep -hE '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) \
@@ -147,6 +148,13 @@ data: ## Download + verify inputs, re-run MiniOneRec preprocessing, export catal
 
 data-weights: ## Also download the 3.56 GB MiniOneRec checkpoint weights (first needed in M7)
 	$(PY) -m ml.data.download --with-weights
+
+# The deep multi-task ranker's dataset (ml/deep_ranker): KuaiRand from Zenodo, checked against
+# the record's MD5 and the README. KUAIRAND_FLAGS: --check, --delete-archive, --download-only;
+# RECLOOP_KUAIRAND_DIR puts the data on another disk.
+KUAIRAND ?= 1K
+kuairand: ## Download, verify, unpack and check KuaiRand (KUAIRAND=1K: 1.1 -> 4.3 GB; Pure: 0.05 -> 0.2 GB; 27K: 9.9 -> 46 GB)
+	$(PY) -m ml.deep_ranker.download --version $(KUAIRAND) $(KUAIRAND_FLAGS)
 
 ingest: migrate ## Load items (with text embeddings and simulated stock) and users into PostgreSQL
 	$(PY) -m ml.data.ingest
