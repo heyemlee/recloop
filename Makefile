@@ -98,7 +98,8 @@ TOOL_PKGS := github.com/bufbuild/buf/cmd/buf google.golang.org/protobuf/cmd/prot
 	train-pctr pctr-report collect release-drill release-report ab ab-report clean-processed \
 	clean-artifacts kind-tools kind-up kind-images kind-data deploy kind-status deploy-runs \
 	deploy-rollout deploy-hpa deploy-keda deploy-drill deploy-report deploy-smoke kind-down lint-deploy \
-	kuairand kuairand-prepare kuairand-split kuairand-baselines kuairand-report
+	kuairand kuairand-prepare kuairand-split kuairand-baselines kuairand-report kuairand-deep \
+	kuairand-deep-report
 
 help: ## List targets
 	@grep -hE '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) \
@@ -174,6 +175,15 @@ kuairand-baselines: ## Baselines per label -> docs/results/deep_ranker.md (KUAIR
 
 kuairand-report: ## Re-render docs/results/deep_ranker.md from artifacts/deep_ranker/baselines/
 	$(PY) -m ml.deep_ranker.baselines --report
+
+# Stage 3: the deep ranker block by block (MLP -> DCN-v2 -> target attention -> MMoE), the
+# single-task models and task weights (the seesaw), Platt scaling; every configuration with 3
+# seeds, scored next to stage 2's LightGBM on the same rows -> artifacts/deep_ranker/deep/<version>/.
+kuairand-deep: ## Deep ranker ablation, seesaw, calibration -> docs/results/deep_ranker_ablation.md (KUAIRAND=1K on MPS: ~1 h, 8 GB; needs kuairand-baselines)
+	$(PY) -m ml.deep_ranker.train --version $(KUAIRAND)
+
+kuairand-deep-report: ## Re-render docs/results/deep_ranker_ablation.md from artifacts/deep_ranker/deep/
+	$(PY) -m ml.deep_ranker.train --report
 
 ingest: migrate ## Load items (with text embeddings and simulated stock) and users into PostgreSQL
 	$(PY) -m ml.data.ingest

@@ -11,6 +11,8 @@
            the historical-rate baseline); as features log1p(exposures) and the log-odds of the
            rate (positives + 10 x prior) / (exposures + 10), the prior being the label's rate on
            the history days (log-odds: a linear model gets the rates on its own scale)
+  clicks   for the deep model's target attention (`Clicks`): the user's last SEQ_LEN clicked
+           videos in the standard log on the days before the exposure's day, in time order
 
 Categories are integer codes: the table's values in sorted order, -1 = missing. Not used: what
 the exposure led to (play time, stay times, follows, comments, ...), video_features_statistic
@@ -32,6 +34,7 @@ from ml.deep_ranker import kuairand as kr
 from ml.deep_ranker import split as sp
 
 STRENGTH = 10.0  # pseudo-exposures behind the rate features' prior
+SEQ_LEN = 50  # clicked videos in the deep model's behaviour sequence
 DAY_BITS = 20  # days since 1970 < 2**20
 LOG_COLUMNS = ("user_id", "video_id", "date", "hourmin", "duration_ms", "tab", *kr.LABELS)
 USER_CATEGORIES = (
@@ -82,6 +85,26 @@ class Counts:
         return np.where(found[:, None], self.cum[j], 0.0)
 
 
+class Clicks:
+    """Each user's clicked videos (standard log, is_click = 1) in time order: the behaviour
+    sequence of the deep model's target attention, cut at a day like the counts."""
+
+    def __init__(self, user: np.ndarray, video: np.ndarray, day: np.ndarray, time_ms: np.ndarray):
+        order = np.lexsort((time_ms, day, user))
+        self.keys = (user[order].astype(np.int64) << DAY_BITS) | day[order]
+        self.videos = video[order]
+
+    def before(self, user: np.ndarray, day: np.ndarray, length: int = SEQ_LEN) -> np.ndarray:
+        """(n, length): the user's last `length` clicked videos on the days before `day`,
+        oldest first, right-aligned; -1 where there are fewer."""
+        user = user.astype(np.int64)
+        end = np.searchsorted(self.keys, (user << DAY_BITS) | day, side="left")
+        start = np.searchsorted(self.keys, user << DAY_BITS, side="left")
+        idx = end[:, None] - length + np.arange(length)
+        ok = idx >= start[:, None]
+        return np.where(ok, self.videos[np.where(ok, idx, 0)], -1)
+
+
 @dataclass
 class Tables:
     users: pd.DataFrame  # by user_id: codes and numbers
@@ -124,19 +147,23 @@ def _lookup(table: pd.DataFrame, ids: np.ndarray) -> pd.DataFrame:
 class History:
     users: Counts
     videos: Counts
+    clicks: Clicks
     prior: np.ndarray  # (labels,) the rates on the history days
 
 
 def history(prepared: Path, split: sp.Split) -> History:
-    t = sp.read(prepared, "standard", split.first, split.last, ("user_id", "video_id", "date", *kr.LABELS))  # fmt: skip
+    t = sp.read(prepared, "standard", split.first, split.last, ("user_id", "video_id", "date", "time_ms", *kr.LABELS))  # fmt: skip
     yyyymmdd = t["date"].to_numpy()
     day = days(yyyymmdd)
+    user, video = t["user_id"].to_numpy(), t["video_id"].to_numpy()
     labels = np.stack([t[c].to_numpy().astype(np.float64) for c in kr.LABELS], axis=1)
     lo, hi = split.ranges()["history"]
     prior = labels[(yyyymmdd >= lo) & (yyyymmdd <= hi)].mean(0)
+    click = labels[:, kr.LABELS.index("is_click")] == 1
     return History(
-        Counts(t["user_id"].to_numpy(), day, labels),
-        Counts(t["video_id"].to_numpy(), day, labels),
+        Counts(user, day, labels),
+        Counts(video, day, labels),
+        Clicks(user[click], video[click], day[click], t["time_ms"].to_numpy()[click]),
         prior,
     )
 

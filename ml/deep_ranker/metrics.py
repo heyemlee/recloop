@@ -157,10 +157,17 @@ def _ci(reps: np.ndarray) -> list[float]:
     return [float(lo), float(hi)]
 
 
-def evaluate(y, users, days, preds: dict[str, np.ndarray], reference: str | None = None) -> dict:
+def values(y, users, days, p) -> dict[str, float]:
+    """Every metric's value as `evaluate` gives it, without the intervals."""
+    users = np.asarray(users)
+    tiebreak = np.random.default_rng(bs.SEED).permutation(len(users))
+    return scores(y, p, users, days, bs.Resampler.build(users, b=1), tiebreak)[0]
+
+
+def evaluate(y, users, days, preds: dict[str, np.ndarray], pairs=()) -> dict:
     """Every metric of every model on one set for one label: the value with its 95% interval,
-    the mean prediction and, if a reference is given, each other model minus the reference
-    (paired)."""
+    the mean prediction, and for each (model, reference) in `pairs` the model minus the
+    reference (paired), under the model's `minus_<reference>`."""
     users = np.asarray(users)
     r = bs.Resampler.build(users)
     tiebreak = np.random.default_rng(bs.SEED).permutation(len(users))
@@ -169,16 +176,14 @@ def evaluate(y, users, days, preds: dict[str, np.ndarray], reference: str | None
         values, reps[name] = scores(y, p, users, days, r, tiebreak)
         models[name] = {m: {"value": values[m], "ci95": _ci(reps[name][m])} for m in METRICS}
         models[name]["mean_p"] = float(np.mean(p))
-    if reference is not None:
-        for name in preds:
-            if name != reference:
-                models[name][f"minus_{reference}"] = {
-                    m: {
-                        "diff": models[name][m]["value"] - models[reference][m]["value"],
-                        "ci95": _ci(reps[name][m] - reps[reference][m]),
-                    }
-                    for m in METRICS
-                }
+    for name, ref in pairs:
+        models[name][f"minus_{ref}"] = {
+            m: {
+                "diff": models[name][m]["value"] - models[ref][m]["value"],
+                "ci95": _ci(reps[name][m] - reps[ref][m]),
+            }
+            for m in METRICS
+        }
     y = np.asarray(y)
     return {
         "rows": int(len(y)),

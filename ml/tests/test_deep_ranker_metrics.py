@@ -117,12 +117,18 @@ def test_gauc_skips_users_with_one_label_and_ece_by_hand():
     assert values["ece"] == pytest.approx(sum(abs(g) for g in gaps) / 6)
 
 
-def test_evaluate_pairs_every_model_with_the_reference():
+def test_evaluate_pairs_models_with_their_references():
     y, p, u, day = _data()
     worse = np.clip(p + np.random.default_rng(4).normal(0, 0.3, len(p)), 0, 1)
-    out = mt.evaluate(y, u, day, {"ref": p, "same": p.copy(), "worse": worse}, reference="ref")
+    preds = {"ref": p, "same": p.copy(), "worse": worse}
+    pairs = [("same", "ref"), ("worse", "ref"), ("worse", "same")]
+    out = mt.evaluate(y, u, day, preds, pairs=pairs)
     assert out["rows"] == len(y) and out["users"] == len(np.unique(u))
     assert "minus_ref" not in out["models"]["ref"]
+    assert out["models"]["worse"]["minus_same"] == out["models"]["worse"]["minus_ref"]
+    assert mt.values(y, u, day, worse) == {
+        m: out["models"]["worse"][m]["value"] for m in mt.METRICS
+    }
     same = out["models"]["same"]["minus_ref"]
     assert all(same[m]["diff"] == 0 and same[m]["ci95"] == [0.0, 0.0] for m in mt.METRICS)
     d = out["models"]["worse"]["minus_ref"]["auc"]

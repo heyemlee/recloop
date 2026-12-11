@@ -64,13 +64,15 @@ REFERENCE = "lgbm"
 EVAL_SETS = {"test": "Test", "random_test": "Random test"}
 
 
-def parts(prepared: Path, split: sp.Split) -> tuple[dict[str, pd.DataFrame], np.ndarray]:
-    """The four sets' feature frames, and the labels' rates on the history days."""
+SETS = {"train": ("standard", "train"), "valid": ("standard", "valid"), "test": ("standard", "test"), "random_test": ("random", "test")}  # fmt: skip
+
+
+def parts(prepared: Path, split: sp.Split, sets: dict = SETS) -> tuple[dict[str, pd.DataFrame], ft.Tables, ft.History]:  # fmt: skip
+    """The sets' feature frames (set: (log, part of the split)), the tables and the history."""
     tab, hist = ft.tables(prepared), ft.history(prepared, split)
     r = split.ranges()
-    sets = {"train": ("standard", "train"), "valid": ("standard", "valid"), "test": ("standard", "test"), "random_test": ("random", "test")}  # fmt: skip
     out = {name: ft.frame(prepared, log, *r[part], tab, hist) for name, (log, part) in sets.items()}
-    return out, hist.prior
+    return out, tab, hist
 
 
 def hist_predict(df: pd.DataFrame, label: str, prior: float, a: float, b: float) -> np.ndarray:
@@ -105,11 +107,15 @@ class LRDesign:
             "left_out": [c for c in ft.CATEGORICAL if c not in self.onehot],
         }
 
-    def matrix(self, df: pd.DataFrame) -> sparse.csr_matrix:
+    def numeric(self, df: pd.DataFrame) -> np.ndarray:
+        """NUMERIC standardized (NaN -> 0, the mean), then the missing flags."""
         x = (df[list(ft.NUMERIC)].to_numpy(np.float64) - self.mean) / self.scale
         missing = np.isnan(x)
         flags = missing[:, self.flags].astype(np.float64)
         x[missing] = 0.0
+        return np.hstack([x, flags])
+
+    def matrix(self, df: pd.DataFrame) -> sparse.csr_matrix:
         rows, cols, width = [], [], 0
         for c, codes in self.onehot.items():
             v = df[c].to_numpy()
@@ -120,7 +126,7 @@ class LRDesign:
             width += len(codes)
         r, c = np.concatenate(rows), np.concatenate(cols)
         onehot = sparse.csr_matrix((np.ones(len(r)), (r, c)), shape=(len(df), width))
-        return sparse.hstack([sparse.csr_matrix(np.hstack([x, flags])), onehot], format="csr")
+        return sparse.hstack([sparse.csr_matrix(self.numeric(df)), onehot], format="csr")
 
 
 def lgb_matrix(df: pd.DataFrame) -> np.ndarray:
@@ -195,7 +201,8 @@ def run(
     prepared = prepared_root / kr.VERSIONS[version].directory
     if not (prepared / "prepare.json").exists():
         raise SystemExit(f"{prepared} is not prepared: run `make kuairand-prepare KUAIRAND={version}`")  # fmt: skip
-    data, prior = parts(prepared, split)
+    data, _, hist = parts(prepared, split)
+    prior = hist.prior
     print("rows      " + ", ".join(f"{k} {len(v):,}" for k, v in data.items()), flush=True)
     settings, preds = fit_predict(data, prior)
 
@@ -208,7 +215,7 @@ def run(
                 df["user_id"].to_numpy(),
                 df["date"].to_numpy(),
                 preds[s][label],
-                REFERENCE,
+                pairs=[(m, REFERENCE) for m in MODELS if m != REFERENCE],
             )
             for label in kr.LABELS
         }

@@ -24,6 +24,14 @@ def test_counts_are_the_days_before():
     assert got.tolist() == [[0, 0], [2, 1], [2, 1], [4, 3], [0, 0], [1, 1], [0, 0]]
 
 
+def test_clicks_are_the_last_ones_of_the_days_before():
+    user, video = np.array([1, 1, 1, 1, 2]), np.array([10, 11, 12, 13, 20])
+    day, time_ms = np.array([5, 5, 6, 7, 5]), np.array([2, 1, 3, 4, 1])  # user 1: 11, 10, 12, 13
+    c = ft.Clicks(user, video, day, time_ms)
+    got = c.before(np.array([1, 1, 1, 2, 3]), np.array([5, 7, 8, 6, 9]), length=2)
+    assert got.tolist() == [[-1, -1], [10, 12], [12, 13], [-1, 20], [-1, -1]]
+
+
 @pytest.fixture(scope="module")
 def prepared(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("kuairand")

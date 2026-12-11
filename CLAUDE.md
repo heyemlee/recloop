@@ -31,7 +31,8 @@ write-ups in `docs/results/`.
   writes `minionerec.md` from `artifacts/minionerec/`; `make nearline-report` writes
   `nearline.md` from `artifacts/nearline/ab/` and the sample job's impressions; `make
   kuairand-baselines` writes `deep_ranker.md`, `make kuairand-report` re-renders it from
-  `artifacts/deep_ranker/baselines/`); change the
+  `artifacts/deep_ranker/baselines/`; `make kuairand-deep` writes `deep_ranker_ablation.md`, `make
+  kuairand-deep-report` re-renders it from `artifacts/deep_ranker/deep/`); change the
   generator, not the file. The committed `offline.md` is `make setup`, then `make paper-sasrec`,
   then `make eval` (`make setup` includes `make train-ranker`). `make eval` re-runs give the same
   bytes; `make train` runs on the CPU with fixed seeds, and two runs with the same worker / thread
@@ -124,7 +125,9 @@ ml/                         Python 3.12 uv project (own .venv); run modules from
                             ddp_check (a two-GPU machine's versions, kernels and a DDP run),
                             features (an exposure's features), metrics (AUC, GAUC, log loss,
                             ECE, NDCG@10 + user bootstrap), baselines (stage 2: historical
-                            rate, LR, LightGBM per label; `make kuairand-baselines`)
+                            rate, LR, LightGBM per label; `make kuairand-baselines`), model
+                            (the network: embeddings, DCN-v2, target attention, MMoE), train
+                            (stage 3 on MPS: ablation, seesaw, calibration; `make kuairand-deep`)
   tests/
 minionerec/                 Python 3.12 uv project (own .venv, Apple Silicon only): MiniOneRec's
                             evaluate.py + evaluate.py.patch on MPS (upstream, generate, cost);
@@ -176,7 +179,8 @@ artifacts/   (ignored) models/sasrec, models/ranker, models/pctr, bundles/<versi
              minionerec/ (runs/<name>/, cost/, upstream/ = the staged, patched evaluate.py),
              nearline/ (ab/: run.json, worker/, traffic/, served_gen.jsonl),
              deploy/ (results.json, k6 summaries, drill/),
-             deep_ranker/ (ddp_check_*.json, baselines/<version>/: eval.json, predictions.parquet)
+             deep_ranker/ (ddp_check_*.json, baselines/<version>/ and deep/<version>/: eval.json,
+             predictions.parquet)
 ```
 
 ## Commands
@@ -870,3 +874,22 @@ interpreter at exit: `ORT_DISABLE_TELEMETRY=1` (Makefile, model-server image, `m
   `test_deep_ranker_metrics.py` (AUC and log loss against scikit-learn, every replicate against
   the weighted metric), `test_deep_ranker_baselines.py` (counts of earlier days only, an end-to-end
   run on synthetic data whose re-run gives the same report).
+- Stage 3 (`make kuairand-deep`, `train.py`, `model.py`; MPS, ~1 h and 8 GB on the M4 Max with the
+  compose stack up): the network one block at a time, the three labels with equal loss weights:
+  mlp -> dcn (3 full-rank cross layers) -> din (target attention: the candidate's video and tag
+  over the user's last 50 clicked videos before the exposure's day, `features.Clicks`; DIN's
+  activation unit with a softmax) -> mmoe (4 experts, a gate per task). Seesaw: din's network on
+  one label alone, and MMoE with one label's weight 5. Platt scaling of MMoE's scores on valid
+  (both test sets) and on random_valid (random_test). Inputs: stage 2's frames in stage 2's row
+  order (`baselines.parts`); categories as embeddings (a code not in train = missing = a zero
+  vector), NUMERIC through `LRDesign.numeric`, the user id, the video id only for videos with at
+  least 100 standard exposures before the valid days (1,855 on 1K, 0.6% of test exposures; lower
+  thresholds overfit on valid, design §19). Training: Adam 1e-3, batches of 4,096, the valid log
+  loss 4 times an epoch, the best check kept, the learning rate halved after a check without a
+  better one, stop after 4 such checks or 8 epochs; 3 seeds (the first scored with intervals, the
+  max − min over all three reported). LightGBM's stored predictions (stage 2's
+  predictions.parquet, whose rows must match: the run refuses otherwise) are paired with every
+  model. MPS training is not bitwise repeatable (one seed, two runs: parameters differ by ~6e-3
+  after 40 steps); on the CPU it is. Tests: `test_deep_ranker_train.py` (padding and missing
+  codes change nothing, Platt recovers a known miscalibration, a synthetic run end to end on the
+  CPU whose re-run gives the same eval.json, rows that differ from stage 2's are refused).
