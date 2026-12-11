@@ -98,7 +98,7 @@ TOOL_PKGS := github.com/bufbuild/buf/cmd/buf google.golang.org/protobuf/cmd/prot
 	train-pctr pctr-report collect release-drill release-report ab ab-report clean-processed \
 	clean-artifacts kind-tools kind-up kind-images kind-data deploy kind-status deploy-runs \
 	deploy-rollout deploy-hpa deploy-keda deploy-drill deploy-report deploy-smoke kind-down lint-deploy \
-	kuairand kuairand-prepare kuairand-split
+	kuairand kuairand-prepare kuairand-split kuairand-baselines kuairand-report
 
 help: ## List targets
 	@grep -hE '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) \
@@ -165,6 +165,15 @@ kuairand-prepare: ## KuaiRand CSV -> Parquet + checks, then the time split (KUAI
 
 kuairand-split: ## The time split of a prepared KuaiRand version again (SPLIT_FLAGS) -> split.json
 	$(PY) -m ml.deep_ranker.split --version $(KUAIRAND) $(SPLIT_FLAGS)
+
+# Stage 2 (design §24.5): per label, the historical rate, logistic regression and LightGBM, fit
+# on train, tuned on valid, scored on test and random_test with user-bootstrap intervals ->
+# artifacts/deep_ranker/baselines/<version>/ (eval.json, predictions.parquet) and the report.
+kuairand-baselines: ## Baselines per label -> docs/results/deep_ranker.md (KUAIRAND=1K: ~10 min, 12 GB peak; needs kuairand-prepare)
+	$(PY) -m ml.deep_ranker.baselines --version $(KUAIRAND)
+
+kuairand-report: ## Re-render docs/results/deep_ranker.md from artifacts/deep_ranker/baselines/
+	$(PY) -m ml.deep_ranker.baselines --report
 
 ingest: migrate ## Load items (with text embeddings and simulated stock) and users into PostgreSQL
 	$(PY) -m ml.data.ingest

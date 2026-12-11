@@ -29,7 +29,9 @@ write-ups in `docs/results/`.
   `pctr.md` from `artifacts/models/pctr/eval/`; `make deploy-runs` and `make deploy-drill` write
   `deploy.md`, `make deploy-report` re-renders it from `artifacts/deploy/`; `make minionerec`
   writes `minionerec.md` from `artifacts/minionerec/`; `make nearline-report` writes
-  `nearline.md` from `artifacts/nearline/ab/` and the sample job's impressions); change the
+  `nearline.md` from `artifacts/nearline/ab/` and the sample job's impressions; `make
+  kuairand-baselines` writes `deep_ranker.md`, `make kuairand-report` re-renders it from
+  `artifacts/deep_ranker/baselines/`); change the
   generator, not the file. The committed `offline.md` is `make setup`, then `make paper-sasrec`,
   then `make eval` (`make setup` includes `make train-ranker`). `make eval` re-runs give the same
   bytes; `make train` runs on the CPU with fixed seeds, and two runs with the same worker / thread
@@ -119,7 +121,10 @@ ml/                         Python 3.12 uv project (own .venv); run modules from
                             pins, files, columns, labels), download (`make kuairand`), synthetic
                             (a small KuaiRand-shaped dataset for tests and local runs),
                             prepare (CSV -> Parquet + checks), split (the time split),
-                            ddp_check (a two-GPU machine's versions, kernels and a DDP run)
+                            ddp_check (a two-GPU machine's versions, kernels and a DDP run),
+                            features (an exposure's features), metrics (AUC, GAUC, log loss,
+                            ECE, NDCG@10 + user bootstrap), baselines (stage 2: historical
+                            rate, LR, LightGBM per label; `make kuairand-baselines`)
   tests/
 minionerec/                 Python 3.12 uv project (own .venv, Apple Silicon only): MiniOneRec's
                             evaluate.py + evaluate.py.patch on MPS (upstream, generate, cost);
@@ -170,7 +175,8 @@ artifacts/   (ignored) models/sasrec, models/ranker, models/pctr, bundles/<versi
              sim/ (world.json, run ledgers), latency/ (results.json),
              minionerec/ (runs/<name>/, cost/, upstream/ = the staged, patched evaluate.py),
              nearline/ (ab/: run.json, worker/, traffic/, served_gen.jsonl),
-             deploy/ (results.json, k6 summaries, drill/)
+             deploy/ (results.json, k6 summaries, drill/),
+             deep_ranker/ (ddp_check_*.json, baselines/<version>/: eval.json, predictions.parquet)
 ```
 
 ## Commands
@@ -829,10 +835,13 @@ interpreter at exit: `ORT_DISABLE_TELEMETRY=1` (Makefile, model-server image, `m
   time_ms's Beijing or UTC day and hour (truncated or rounded), long_view against its
   definition, is_click against a valid play per tab, duplicates on (user_id, video_id,
   time_ms) (exact copies vs differing rows), is_rand per log, random exposures also in the
-  standard log, users / videos missing from the tables. It keeps the keys in memory (~32 B a
-  row). Output is staged and renamed at the end; the same input gives the same bytes.
+  standard log, users / videos missing from the tables. Exact copies (every field equal) are
+  dropped, the first kept, one date file at a time (their count must equal the check's);
+  rows sharing the key but differing are kept. The labels are the CSVs' own columns, never
+  re-derived. It keeps the keys in memory (~32 B a row). Output is staged and renamed at the
+  end; the same input gives the same bytes.
 - `split.py`: `Split` (date ranges, inclusive: history 04-08..04-21, train 04-22..05-03, valid
-  05-04..05-05, test 05-06..05-08; tentative until the data is checked), `files` / `read` (a
+  05-04..05-05, test 05-06..05-08; settled in stage 1: `date` is the Beijing day), `files` / `read` (a
   log's date files in a range); random exposures are never training rows (random_valid /
   random_test: the unbiased sets). split.json: per part rows, users, videos, label rates, the
   share of rows whose user / video has no earlier standard exposure (and, for valid and test,
@@ -848,3 +857,16 @@ interpreter at exit: `ORT_DISABLE_TELEMETRY=1` (Makefile, model-server image, `m
   advertises `socket.getfqdn()`, on macOS `::1`'s reverse name, and the workers hang. `--cpu` is a
   gloo smoke run (it binds local ports: outside the sandbox); `ml/tests/test_ddp_check.py` runs
   in one process.
+- Stage 2 (`make kuairand-baselines`, `baselines.py`): per label, the historical rate (video
+  rate smoothed to the user's, smoothed to the history days'), sklearn logistic regression and
+  LightGBM (binary, one thread, deterministic, early stopping on valid), fit on train, settings
+  by valid log loss, scored once on test and random_test; paired differences minus LightGBM.
+  `features.py`: what is known at the exposure (tab, hour, video length; the user and video
+  tables as category codes, -1 = missing; the user's and the video's standard exposures and
+  positives on the days before, `Counts`); never the exposure's own outcomes, the statistic
+  files or the ids. `metrics.py`: AUC, GAUC, log loss, ECE (10 equal-mass bins), NDCG@10 per
+  (user, day) with ties in a fixed random order; user bootstrap (`ml/eval/bootstrap.py`); the
+  report gives ECE without an interval (resampling inflates a sum of absolute values). Tests:
+  `test_deep_ranker_metrics.py` (AUC and log loss against scikit-learn, every replicate against
+  the weighted metric), `test_deep_ranker_baselines.py` (counts of earlier days only, an end-to-end
+  run on synthetic data whose re-run gives the same report).
