@@ -346,9 +346,21 @@ func run(log *slog.Logger) error {
 	ms := pb.NewModelServerClient(conn)
 	health := healthpb.NewHealthClient(conn)
 
-	exps := experiment.NewLoader(st.RunningExperiments, log)
+	// A config naming a ranker the api does not know is refused (design §24.4): at startup the
+	// api does not start, later the previous config stays.
+	exps := experiment.NewLoader(func(ctx context.Context) ([]experiment.Experiment, error) {
+		es, err := st.RunningExperiments(ctx)
+		if err == nil {
+			err = api.CheckExperiments(es)
+		}
+		return es, err
+	}, log)
 	if err := exps.Refresh(ctx); err != nil {
 		return err
+	}
+	defaultRanker := env("RANKER", ranking.RRF)
+	if !ranking.Known(defaultRanker) {
+		return fmt.Errorf("RANKER=%q: one of %s", defaultRanker, strings.Join(ranking.Names, ", "))
 	}
 
 	bg, cancelBG := context.WithCancel(context.Background())
@@ -458,7 +470,7 @@ func run(log *slog.Logger) error {
 		Bundle:        b,
 		Bundles:       bundles,
 		Rank:          rankClient,
-		DefaultRanker: env("RANKER", ranking.RRF),
+		DefaultRanker: defaultRanker,
 		Release:       releases,
 		Users:         users,
 		Pages:         cache.Pages{R: cacheRdb},

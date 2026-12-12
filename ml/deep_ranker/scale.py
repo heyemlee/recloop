@@ -12,7 +12,8 @@ PyTorch's, and PyTorch's probabilities within TOLERANCE of the downloaded ones (
 model that made them).
 
 `make kuairand-scale KUAIRAND=27K` -> artifacts/deep_ranker/scale/<version>/ (eval.json,
-ranker.onnx) -> docs/results/deep_ranker_scale.md; `make kuairand-scale-report` re-renders it.
+ranker.onnx) -> docs/results/deep_ranker_scale.md; `make kuairand-scale-report` re-renders it,
+with the ONNX model's inference latency when `make kuairand-latency` has run (latency.json).
 """
 
 from __future__ import annotations
@@ -334,6 +335,41 @@ def _version_section(e: dict) -> list[str]:
     ]
     for s, v in onnx["sets"].items():
         lines.append(f"| {s} | {v['rows']:,} | {v['onnx_logits']:.1e} | {v['pytorch_vs_downloaded']:.1e} |")  # fmt: skip
+    if "latency" in e:
+        lines += ["", *_latency_section(e["latency"])]
+    return lines
+
+
+def _latency_section(lat: dict) -> list[str]:
+    """ml.deep_ranker.latency's latency.json."""
+    m, q = lat["machine"], lat["quiet"]
+    if q is None:
+        quiet = "**The machine's load was not checked.**"
+    elif not q["quiet_start"]:
+        quiet = "**The machine was not quiet at the start.**"
+    elif q.get("containers_ok"):
+        running = q["attempts"][-1]["start"]["containers"] or []
+        quiet = (
+            f"The run started at a 1-minute load below 2 with {len(running)} Docker containers "
+            "running (named in latency.json): not the empty machine the other cost runs wait for."
+        )
+    else:
+        quiet = "The run started on a quiet machine (no Docker container, 1-minute load below 2)"
+        quiet += "; a container ran meanwhile." if q["disturbed"] else "."
+    lines = [
+        "### Inference latency",
+        "",
+        f"`ranker.onnx` with onnxruntime {lat['onnxruntime']} on the CPU ({m['chip']}, "
+        f"{m['memory_gib']:g} GiB), one call after another, each on other rows of {lat['set']} "
+        f"({lat['runs']} timed calls after {lat['warmup']} warm-up calls per row; the inputs "
+        "prepared before timing). 300 rows is what the store's Rank scores per request; 2 threads "
+        f"are the bench model server's CPUs. {quiet}",
+        "",
+        "| Intra-op threads | Rows per call | P50 (ms) | P90 (ms) | P99 (ms) | Rows / s |",
+        "|---|---|---|---|---|---|",
+    ]
+    for r in lat["rows"]:
+        lines.append(f"| {r['threads']} | {r['batch']:,} | {r['p50_ms']:.2f} | {r['p90_ms']:.2f} | {r['p99_ms']:.2f} | {r['rows_per_s']:,.0f} |")  # fmt: skip
     return lines
 
 
@@ -360,6 +396,9 @@ def render(evals: list[dict]) -> str:
 
 def write_report(out: Path = OUT, report: Path = REPORT) -> None:
     evals = [json.loads((out / v / "eval.json").read_text()) for v in kr.VERSIONS if (out / v / "eval.json").exists()]  # fmt: skip
+    for e in evals:
+        if (lat := out / e["version"] / "latency.json").exists():
+            e["latency"] = json.loads(lat.read_text())
     if not evals:
         raise SystemExit(f"no eval.json under {out}: run `make kuairand-scale` first")
     report.write_text(render(evals))

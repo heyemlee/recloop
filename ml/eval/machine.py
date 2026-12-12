@@ -136,20 +136,24 @@ def state() -> dict:
     }
 
 
-def is_quiet(s: dict) -> bool:
-    return s["load1"] < BUSY_LOAD and not s["containers"]
+def is_quiet(s: dict, containers_ok: bool = False) -> bool:
+    return s["load1"] < BUSY_LOAD and (containers_ok or not s["containers"])
 
 
 def wait_quiet(
-    max_wait: float = QUIET_WAIT, poll: float = 10.0, log: Callable[[str], None] = print
+    max_wait: float = QUIET_WAIT,
+    poll: float = 10.0,
+    log: Callable[[str], None] = print,
+    containers_ok: bool = False,
 ) -> tuple[dict, float]:
-    """Wait until the 1-minute load is below BUSY_LOAD and no container runs, for at most
-    `max_wait` seconds; return the state when the wait ended and the seconds waited."""
+    """Wait until the 1-minute load is below BUSY_LOAD and no container runs (with
+    containers_ok: the load only), for at most `max_wait` seconds; return the state when the
+    wait ended and the seconds waited."""
     t0 = time.monotonic()
     s = state()
-    if not is_quiet(s):
+    if not is_quiet(s, containers_ok):
         log(f"  waiting for a quiet machine: load {s['load1']}, containers {s['containers']}")
-    while not is_quiet(s) and time.monotonic() - t0 < max_wait:
+    while not is_quiet(s, containers_ok) and time.monotonic() - t0 < max_wait:
         time.sleep(poll)
         s = state()
     return s, time.monotonic() - t0
@@ -197,17 +201,19 @@ def measure_quietly(
     *,
     max_wait: float = QUIET_WAIT,
     log: Callable[[str], None] = print,
+    containers_ok: bool = False,
 ) -> tuple[object, dict]:
     """Run fn() under the cost runs' protocol: start only when the 1-minute load is below
     BUSY_LOAD and no Docker container runs (waiting at most `max_wait`, then raising NotQuiet
     without running fn), record the load and the
     containers (and free memory and vm_stat's swap counters) at the start and the end, and watch
     `docker ps` meanwhile. If a container ran during fn(), run it once more; if that is disturbed
-    too, keep it and say so. Returns fn's last result and the record of every attempt."""
+    too, keep it and say so. Returns fn's last result and the record of every attempt.
+    containers_ok: containers may run (they are recorded, not waited for or re-run over)."""
     attempts = []
     for attempt in (1, 2):
-        start, waited = wait_quiet(max_wait, log=log)
-        if not is_quiet(start):
+        start, waited = wait_quiet(max_wait, log=log, containers_ok=containers_ok)
+        if not is_quiet(start, containers_ok):
             raise NotQuiet(start, waited)
         with ContainerWatch() as watch:
             result = fn()
@@ -221,7 +227,7 @@ def measure_quietly(
                 "swapped_out_bytes": swapped_out_bytes(start["vm"], end["vm"]),
             }
         )
-        if not watch.seen:
+        if not watch.seen or containers_ok:
             break
         log(
             f"  containers ran during the measurement: {', '.join(sorted(watch.seen))}; "
@@ -230,7 +236,8 @@ def measure_quietly(
     last = attempts[-1]
     return result, {
         "attempts": attempts,
-        "quiet_start": is_quiet(last["start"]),
-        "disturbed": bool(last["containers_during"]),
+        "containers_ok": containers_ok,
+        "quiet_start": is_quiet(last["start"], containers_ok),
+        "disturbed": bool(last["containers_during"]) and not containers_ok,
         "swapped_out_bytes": last["swapped_out_bytes"],
     }

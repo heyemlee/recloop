@@ -31,6 +31,9 @@ type manifest struct {
 		Ranker   *struct {
 			Model string `json:"model"`
 		} `json:"ranker"`
+		Deep *struct {
+			Model string `json:"model"`
+		} `json:"deep"`
 	} `json:"ranking"`
 	PCTR *struct {
 		Model             string `json:"model"`
@@ -42,7 +45,14 @@ type manifest struct {
 type Ranking struct {
 	Features []string // the feature columns Rank returns (features.json)
 	Ranker   string   // "lightgbm", or "" when the bundle has no ranker (features only)
+	Deep     string   // M8: "deep", or "" when the bundle has no deep ranker
 	PCTR     string   // "logreg", or "" when the bundle has no pCTR model
+}
+
+// Orders reports whether the bundle has the ranker of that name (a model type is the name of
+// the ranker that orders by it: "lightgbm", "deep").
+func (r *Ranking) Orders(ranker string) bool {
+	return r != nil && ranker != "" && (r.Ranker == ranker || r.Deep == ranker)
 }
 
 // ItemCF is the neighbour table: Neighbors[i] are item i's top neighbours, best first.
@@ -89,6 +99,9 @@ func Load(dir string) (*Bundle, error) {
 		b.Ranking = &Ranking{Features: m.Ranking.Features}
 		if m.Ranking.Ranker != nil {
 			b.Ranking.Ranker = m.Ranking.Ranker.Model
+		}
+		if m.Ranking.Deep != nil {
+			b.Ranking.Deep = m.Ranking.Deep.Model
 		}
 		if m.PCTR != nil {
 			b.Ranking.PCTR = m.PCTR.Model

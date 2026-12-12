@@ -1,9 +1,15 @@
-"""A/A, then the A/B of the ranker (design §8, §16 M4): RRF against LightGBM, simulated traffic.
+"""A/A, then the A/B of the ranker (design §8, §16 M4, §24.4 M8), simulated traffic.
 
-Two phases in the rank layer over all users, 50 / 50, one after the other:
+Two phases in the rank layer over all users, 50 / 50, one after the other. --test lightgbm
+(M4, the default) -> artifacts/ab/:
 
   rank-aa-v1   a: rrf        b: rrf          identical arms: a difference is noise or a bug
   rank-ab-v1   rrf: rrf      lightgbm: lightgbm
+
+--test deep (M8: a bundle with the deep ranker) -> artifacts/ab/deep/:
+
+  rank-aa-v2   a: lightgbm   b: lightgbm
+  rank-ab-v2   lightgbm: lightgbm   deep: deep
 
 The A/A runs first, so the analysis is validated on it before the A/B is read (§19, 2026-11-07).
 Each phase starts from the same state: the consumers catch up, Redis is reseeded (the dataset
@@ -12,12 +18,12 @@ traffic starts once the api serves the new experiment config. The standing campa
 sponsored slots running, as in production.
 
 The analysis reads the sample job's attributed impressions: run `make samples` afterwards, then
-`make ab-report` (analysis/ab_report.py -> docs/results/ab.md).
+`make ab-report` (analysis/ab_report.py -> docs/results/ab.md, ab_deep.md).
 
-Writes artifacts/ab/run.json: the phases with their times, experiments, config versions and the
+Writes <out>/run.json: the phases with their times, experiments, config versions and the
 simulator's summaries.
 
-Usage: python -m sim.ab [--seconds 1200] [--only aa|ab]
+Usage: python -m sim.ab [--test lightgbm|deep] [--seconds 1200] [--only aa|ab]
 """
 
 from __future__ import annotations
@@ -37,22 +43,29 @@ from sim.admin import Admin
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "artifacts" / "ab"
-PHASES = {
-    "aa": {
-        "exp_id": "rank-aa-v1",
-        "variants": [
-            {"name": "a", "share": 50, "params": {"ranker": "rrf"}},
-            {"name": "b", "share": 50, "params": {"ranker": "rrf"}},
-        ],
-    },
-    "ab": {
-        "exp_id": "rank-ab-v1",
-        "variants": [
-            {"name": "rrf", "share": 50, "params": {"ranker": "rrf"}},
-            {"name": "lightgbm", "share": 50, "params": {"ranker": "lightgbm"}},
-        ],
-    },
-}
+
+
+def phases(version: int, control: str, treatment: str) -> dict:
+    return {
+        "aa": {
+            "exp_id": f"rank-aa-v{version}",
+            "variants": [
+                {"name": "a", "share": 50, "params": {"ranker": control}},
+                {"name": "b", "share": 50, "params": {"ranker": control}},
+            ],
+        },
+        "ab": {
+            "exp_id": f"rank-ab-v{version}",
+            "variants": [
+                {"name": control, "share": 50, "params": {"ranker": control}},
+                {"name": treatment, "share": 50, "params": {"ranker": treatment}},
+            ],
+        },
+    }
+
+
+TESTS = {"lightgbm": (phases(1, "rrf", "lightgbm"), OUT), "deep": (phases(2, "lightgbm", "deep"), OUT / "deep")}  # fmt: skip
+PHASES = TESTS["lightgbm"][0]
 
 
 def reset_state() -> None:
@@ -74,9 +87,12 @@ def main(argv: list[str] | None = None) -> None:
         default=traffic_mod.THINK_MS,
         help="min,max pause between a session's page views",
     )
+    p.add_argument("--test", choices=sorted(TESTS), default="lightgbm")
     p.add_argument("--only", choices=sorted(PHASES))
-    p.add_argument("--out", type=Path, default=OUT)
+    p.add_argument("--out", type=Path, help="default: artifacts/ab/ (lightgbm), artifacts/ab/deep/")
     args = p.parse_args(argv)
+    test_phases, default_out = TESTS[args.test]
+    args.out = args.out or default_out
     admin = Admin(args.api, actor="ab-run")
     ads = ads_mod.Ads(args.api, os.environ.get("DATABASE_URL", ""))
     campaigns = standing.ensure(ads)
@@ -84,6 +100,7 @@ def main(argv: list[str] | None = None) -> None:
     run = {
         "api": args.api,
         "bundle": active,
+        "test": args.test,
         "campaigns": len(campaigns),
         "concurrency": args.concurrency,
         "think_ms": list(args.think_ms),
@@ -92,8 +109,8 @@ def main(argv: list[str] | None = None) -> None:
     path = args.out / "run.json"
     if path.exists():
         run["phases"] = json.loads(path.read_text()).get("phases", {})
-    for name in [args.only] if args.only else list(PHASES):
-        spec = PHASES[name]
+    for name in [args.only] if args.only else list(test_phases):
+        spec = test_phases[name]
         admin.stop_layer("rank", keep=spec["exp_id"])
         reset_state()
         version = admin.put_experiment(

@@ -246,6 +246,8 @@ def test_ab_report_on_a_made_up_aa(tmp_path):
     )
     assert "## A/A" in md and "Re-split 100 times" in md and "| 0 / 0 | 7 |" in md
     assert "16 sessions at a time with pauses of 50-300 ms" in md
+    deep = ab_report.render({"bundle": "v1", "campaigns": 16, "phases": {"aa": phase}}, {"aa": res}, None, ab_report.TESTS["deep"])  # fmt: skip
+    assert deep.startswith("# A/B test: the deep ranker against LightGBM\n")
 
 
 def test_srm_fails_when_the_bucketing_disagrees():
@@ -282,6 +284,9 @@ def test_ab_report_finds_a_real_lift(tmp_path):
     md = ab_report.render(run, {"ab": res}, offline)
     assert "is higher than CTR with RRF" in md and "half-width" in md
     assert "The offline gain is all in the segment" in md
+    assert "The A/A split the users the same way" not in md  # no A/A to quote
+    md = ab_report.render(run, {"aa": res, "ab": res}, offline)  # the same split's A/A, made up
+    assert "- CTR (home feed): +" in md and "the same users' arm was already +" in md
 
 
 def test_release_report_renders(tmp_path, monkeypatch):

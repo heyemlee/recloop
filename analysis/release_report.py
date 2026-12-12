@@ -1,14 +1,16 @@
-"""Release drill report (design §6, §16 M4) -> docs/results/release.md.
+"""Release drill report (design §6, §16 M4) -> docs/results/release.md; with --name N (a drill
+run with --out artifacts/release/N, e.g. M8's deep): release_N.md.
 
-Input: artifacts/release/drill.json, written by sim.release_drill: the steps with their times
+Input: artifacts/release/[N/]drill.json, written by sim.release_drill: the steps with their times
 and the api's answers, the release record (model_version_events), the canary's guardrails and
 the simulated traffic per phase and per 10 s.
 
-Usage: python -m analysis.release_report
+Usage: python -m analysis.release_report [--name N]
 """
 
 from __future__ import annotations
 
+import argparse
 import datetime as dt
 import json
 import re
@@ -74,6 +76,9 @@ def _bundle(version: str) -> str:
     r = man.get("ranking", {}).get("ranker")
     if r:
         parts.append(f"LightGBM ranker ({r['rounds']} trees)")
+    d = man.get("ranking", {}).get("deep")
+    if d:
+        parts.append(f"deep ranker ({d['epochs']} epochs)")
     pc = man.get("pctr")
     parts.append(f"pCTR {pc['model']} (trained on {', '.join(pc['days'])})" if pc else "fixed pCTR")
     valid = man["models"]["sasrec"].get("valid") or {}
@@ -386,12 +391,17 @@ def render(d: dict) -> str:
     return "\n".join(lines)
 
 
-def main() -> None:
-    if not DRILL.exists():
-        raise SystemExit(f"{DRILL} is missing: run `make release-drill`")
-    d = json.loads(DRILL.read_text())
-    OUT.write_text(render(d))
-    print(f"wrote {OUT.relative_to(ROOT)}")
+def main(argv: list[str] | None = None) -> None:
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument("--name", help="the drill in artifacts/release/NAME -> release_NAME.md")
+    name = p.parse_args(argv).name
+    drill = DRILL.parent / name / DRILL.name if name else DRILL
+    out = OUT.with_name(f"release_{name}.md") if name else OUT
+    if not drill.exists():
+        raise SystemExit(f"{drill} is missing: run `make release-drill`")
+    d = json.loads(drill.read_text())
+    out.write_text(render(d))
+    print(f"wrote {out.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":

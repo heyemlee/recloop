@@ -35,7 +35,8 @@ type ModelServerClient interface {
 	// item index; the same user vector also scores the eligible ad items (relevance, §9.2).
 	Retrieve(ctx context.Context, in *RetrieveRequest, opts ...grpc.CallOption) (*RetrieveResponse, error)
 	// Describes and scores candidates with the bundle's ranking models (M4): the ranker's
-	// features and LightGBM score of every organic candidate, and the pCTR of every ad candidate.
+	// features and LightGBM score of every organic candidate, and the pCTR of every ad candidate;
+	// with a deep ranker in the bundle (M8), also its score per target.
 	Rank(ctx context.Context, in *RankRequest, opts ...grpc.CallOption) (*RankResponse, error)
 }
 
@@ -75,7 +76,8 @@ type ModelServerServer interface {
 	// item index; the same user vector also scores the eligible ad items (relevance, §9.2).
 	Retrieve(context.Context, *RetrieveRequest) (*RetrieveResponse, error)
 	// Describes and scores candidates with the bundle's ranking models (M4): the ranker's
-	// features and LightGBM score of every organic candidate, and the pCTR of every ad candidate.
+	// features and LightGBM score of every organic candidate, and the pCTR of every ad candidate;
+	// with a deep ranker in the bundle (M8), also its score per target.
 	Rank(context.Context, *RankRequest) (*RankResponse, error)
 	mustEmbedUnimplementedModelServerServer()
 }

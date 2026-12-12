@@ -39,6 +39,28 @@ class LinearRanker:
         return [s[:, None].astype(np.float32)]
 
 
+class LinearDeep:
+    """Stand-in for the ONNX deep ranker: score = sasrec_score (NaN -> 0) + item id / 10 + the
+    number of history items (-1 pads)."""
+
+    def __init__(self):
+        self.feeds = []
+
+    def run(self, output_names, feed):
+        self.feeds.append(feed)
+        x = feed["features"].astype(np.float64)
+        s = (
+            np.nan_to_num(x[:, F["sasrec_score"]])
+            + feed["items"] / 10
+            + (feed["history"] >= 0).sum()
+        )
+        return [s[:, None].astype(np.float32)]
+
+
+def deep_ranker():
+    return rk.DeepRanker(LinearDeep(), ("next",), L, N)
+
+
 TABLES = {
     "features": list(rk.FEATURES),
     "pop_count": [10, 0, 3, 1, 7, 5, 2, 9],
@@ -134,11 +156,16 @@ def test_pctr_ctr_columns_follow_the_counts_and_the_golden_rows():
         rk.PCTRModel.from_json(doc)
 
 
-def toy(version="v1", seed=0, ranker=True, pctr=True):
+def toy(version="v1", seed=0, ranker=True, pctr=True, deep=False):
     vectors = np.random.default_rng(seed).normal(size=(N, DIM)).astype(np.float32)
     index = faiss.IndexFlatIP(DIM)
     index.add(vectors)
-    ranking = rk.Ranking(TABLES, LinearRanker() if ranker else None, pctr_model() if pctr else None)
+    ranking = rk.Ranking(
+        TABLES,
+        LinearRanker() if ranker else None,
+        pctr_model() if pctr else None,
+        deep_ranker() if deep else None,
+    )
     return bundle_mod.Bundle(
         version=version,
         path=Path("/bundles") / version,
@@ -386,3 +413,96 @@ def test_admin_loads_switches_and_unloads(tmp_path):
         assert call("PUT", "/bundles/default", {"version": "nope"})[0] == 404
     finally:
         httpd.shutdown()
+
+
+def test_deep_ranker_pads_the_history_and_drops_unknown_items():
+    r = rk.Ranking(TABLES, None, None, deep_ranker())
+    hits = [[["sasrec", 1, 1.5]], [["itemcf", 2, 0.25]]]
+    x = r.features([0, 1, 99, 2], [4, 2], hits)
+    got = r.deep_scores([0, 1, 99, 2], [4, 2], x)
+    feed = r.deep.session.feeds[-1]
+    assert feed["history"].tolist() == [-1] * (L - 3) + [0, 1, 2]  # 99 is not in the catalog
+    np.testing.assert_allclose(got[:, 0], [1.5 + 0.4 + 3, 0.2 + 3], rtol=1e-6)
+    assert r.deep_scores([0], [], x[:0]).shape == (0, 1)
+    long = list(range(N)) * 2  # only the last L count
+    r.deep_scores(long, [4], x[:1])
+    assert r.deep.session.feeds[-1]["history"].tolist() == long[-L:]
+
+
+def test_rankers_load_by_their_model_type(tmp_path, monkeypatch):
+    sessions = []
+    monkeypatch.setattr(rk, "_onnx_ranker", lambda path: sessions.append(path.name) or LinearDeep())
+    (tmp_path / "features.json").write_text(json.dumps(TABLES))
+    manifest = {
+        "num_items": N,
+        "history_len": L,
+        "ranking": {
+            "file": "features.json",
+            "ranker": {"model": "lightgbm", "file": "ranker.onnx"},
+            "deep": {"model": "deep", "file": "deep_ranker.onnx", "targets": ["next"]},
+        },
+    }
+    r = rk.load(tmp_path, manifest, check_golden=False)
+    assert sessions == ["ranker.onnx", "deep_ranker.onnx"]
+    assert r.ranker is not None and r.deep.targets == ("next",) and r.deep.history_len == L
+    manifest["ranking"]["deep"]["model"] = "xgboost"
+    with pytest.raises(rk.RankingError, match="does not run 'xgboost'"):
+        rk.load(tmp_path, manifest, check_golden=False)
+    manifest["ranking"]["deep"]["model"] = "lightgbm"
+    with pytest.raises(rk.RankingError, match="a second lightgbm"):
+        rk.load(tmp_path, manifest, check_golden=False)
+    del manifest["ranking"]["ranker"]
+    manifest["ranking"]["deep"] = {"model": "deep", "file": "d.onnx", "targets": ["next"]}
+    r = rk.load(tmp_path, manifest, check_golden=False)  # a deep ranker alone
+    assert r.ranker is None and r.deep is not None
+
+
+def test_deep_golden_check_refuses_drift():
+    r = rk.Ranking(TABLES, None, None, deep_ranker())
+    hits = [[["sasrec", 1, 1.5]], [["itemcf", 2, 0.25]]]
+    x = r.features([0, 1], [4, 2], hits)
+    golden = {
+        "targets": ["next"],
+        "feature_tolerance": 1e-5,
+        "score_tolerance": 1e-4,
+        "queries": [
+            {
+                "valid_row": 0,
+                "history": [0, 1],
+                "items": [4, 2],
+                "hits": hits,
+                "features": [[None if math.isnan(v) else float(v) for v in row] for row in x],
+                "scores": r.deep_scores([0, 1], [4, 2], x).tolist(),
+            }
+        ],
+    }
+    assert rk.golden_deep(r, golden)["max_score_diff"] < 1e-6
+    golden["queries"][0]["scores"][1][0] += 1e-3
+    with pytest.raises(rk.RankingError):
+        rk.golden_deep(r, golden)
+    golden["targets"] = ["click"]
+    with pytest.raises(rk.RankingError, match="targets"):
+        rk.golden_deep(r, golden)
+
+
+def test_grpc_rank_returns_the_deep_rankers_scores():
+    b, _ = toy(deep=True)
+    server, port = start(b)
+    try:
+        with grpc.insecure_channel(f"127.0.0.1:{port}") as ch:
+            req = pb.RankRequest(
+                history=[1, 2],
+                candidates=[
+                    pb.Candidate(
+                        item_id=4, hits=[pb.SourceHit(source="sasrec", rank=1, score=1.5)]
+                    ),
+                    pb.Candidate(item_id=2),
+                ],
+            )
+            resp = pb_grpc.ModelServerStub(ch).Rank(req, timeout=5)
+        assert resp.ranker == "lightgbm" and resp.deep_ranker == "deep"
+        assert [t.target for t in resp.deep_scores] == ["next"]
+        np.testing.assert_allclose(resp.deep_scores[0].scores, [1.5 + 0.4 + 2, 0.2 + 2], rtol=1e-6)
+        np.testing.assert_allclose(resp.scores, [2 * 1.5 + 1, 0.0], rtol=1e-6)  # LightGBM's
+    finally:
+        server.stop(None)

@@ -1,5 +1,6 @@
 """gRPC model server (design §3, §13.2): `Retrieve` = encode the history, search the item index;
-`Rank` = the ranking features, LightGBM scores and pCTR of a request's candidates (M4).
+`Rank` = the ranking features, LightGBM scores and pCTR of a request's candidates (M4), and the
+deep ranker's score per target when the bundle has one (M8).
 
 Usage (from the repo root): python -m model_server [--bundle PATH] [--port 18081]
 The bundle defaults to $RECLOOP_BUNDLE, else artifacts/bundles/current. It is the default
@@ -168,6 +169,7 @@ class ModelServer(pb_grpc.ModelServerServicer):
             feature_names=list(_feature_names()),
             ranker="lightgbm" if r.ranker is not None else "",
             pctr_model=r.pctr.name if r.pctr is not None else "",
+            deep_ranker=r.deep.name if r.deep is not None else "",
         )
         try:
             if request.candidates:
@@ -181,6 +183,13 @@ class ModelServer(pb_grpc.ModelServerServicer):
                 resp.features.extend(x.ravel().tolist())
                 resp.scores.extend(r.scores(x).tolist())
                 admin.RANK_SECONDS.labels("scores").observe(time.perf_counter() - t)
+                if r.deep is not None:
+                    self._expired(context, "before_deep")
+                    t = time.perf_counter()
+                    s = r.deep_scores(history, items, x)
+                    for j, target in enumerate(r.deep.targets):
+                        resp.deep_scores.add(target=target, scores=s[:, j].tolist())
+                    admin.RANK_SECONDS.labels("deep").observe(time.perf_counter() - t)
             if request.ads:
                 t = time.perf_counter()
                 ads = list(request.ads)

@@ -10,13 +10,13 @@ import shutil
 import numpy as np
 import pytest
 
-from ml.deep_ranker import ddp_train, kaggle, pack, prepare, reference, scale
+from ml.deep_ranker import ddp_train, kaggle, latency, pack, prepare, reference, scale
 from ml.deep_ranker import split as sp
 from ml.tests.test_deep_ranker_pack import write_samples
 from ml.tests.test_kuairand_prepare import _raw
 
 
-def test_scale_evaluates_the_downloaded_run_and_its_onnx(tmp_path):
+def test_scale_evaluates_the_downloaded_run_and_its_onnx(tmp_path, monkeypatch):
     raw, _ = _raw(tmp_path)
     prepare.run("1K", raw, tmp_path / "out")
     prepared, split = tmp_path / "out" / "KuaiRand-1K", sp.Split()
@@ -42,6 +42,17 @@ def test_scale_evaluates_the_downloaded_run_and_its_onnx(tmp_path):
     assert d == m["mmoe"]["auc"]["value"] - m["lgbm"]["auc"]["value"]
     report = (tmp_path / "r.md").read_text()
     assert "| 2 | 32 | 64 |" in report and "2.00×" in report and "MMoE − LightGBM" in report
+    assert "Inference latency" not in report
+
+    # The latency run on the same ONNX model: every (threads, rows) timed, then a report section.
+    for k, v in {"BATCHES": (1, 3), "THREADS": (1, 2), "RUNS": 3, "WARMUP": 1}.items():
+        monkeypatch.setattr(latency, k, v)
+    lat = latency.run("1K", tmp_path / "pack", tmp_path / "scale", quiet=False)
+    assert [(r["threads"], r["batch"]) for r in lat["rows"]] == [(t, b) for t in latency.THREADS for b in latency.BATCHES]  # fmt: skip
+    assert all(0 < r["p50_ms"] <= r["p99_ms"] for r in lat["rows"])
+    scale.write_report(tmp_path / "scale", tmp_path / "r.md")
+    report = (tmp_path / "r.md").read_text()
+    assert "### Inference latency" in report and "load was not checked" in report
 
     p = np.load(run / "train" / "random_test.npy")
     np.save(run / "train" / "random_test.npy", np.clip(p + 0.01, 0, 1))  # not model.pt's

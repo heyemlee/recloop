@@ -20,12 +20,15 @@ write-ups in `docs/results/`.
   §22.4 before anything is made public.
 - `docs/results/*.md` are generated (`make eval` writes `offline.md`, `make ann` writes
   `ann.md`, `make load` writes `latency.md`; `make latency-report` re-renders it from
-  `artifacts/latency/results.json`; `make billing` writes `billing.md`, `make billing-report`
+  `artifacts/latency/results.json`; `make load-deep-report` writes `latency_deep.md` from the two
+  ladders of `make load-ladder` in `artifacts/latency/deep/`; `make billing` writes `billing.md`, `make billing-report`
   re-renders it from `artifacts/billing/`; `make agent-eval` writes `agent.md`, `make
   agent-latency` adds its chat-path section, `make agent-agreement` its human check; `make
   release-drill` writes `release.md`, `make release-report` re-renders it from
-  `artifacts/release/drill.json`; `make ab-report` writes
-  `ab.md` from `artifacts/ab/` and the sample job's impressions; `make pctr-report` writes
+  `artifacts/release/drill.json` (`RELEASE_NAME=deep`: `release_deep.md` from
+  `artifacts/release/deep/`); `make ab-report` writes
+  `ab.md` from `artifacts/ab/` and the sample job's impressions (`AB_TEST=deep`: `ab_deep.md` from
+  `artifacts/ab/deep/`); `make pctr-report` writes
   `pctr.md` from `artifacts/models/pctr/eval/`; `make deploy-runs` and `make deploy-drill` write
   `deploy.md`, `make deploy-report` re-renders it from `artifacts/deploy/`; `make minionerec`
   writes `minionerec.md` from `artifacts/minionerec/`; `make nearline-report` writes
@@ -33,12 +36,13 @@ write-ups in `docs/results/`.
   kuairand-baselines` writes `deep_ranker.md`, `make kuairand-report` re-renders it from
   `artifacts/deep_ranker/baselines/`; `make kuairand-deep` writes `deep_ranker_ablation.md`, `make
   kuairand-deep-report` re-renders it from `artifacts/deep_ranker/deep/`; `make kuairand-scale`
-  writes `deep_ranker_scale.md`, `make kuairand-scale-report` re-renders it from
-  `artifacts/deep_ranker/scale/`); change the
+  writes `deep_ranker_scale.md`, `make kuairand-latency` adds its inference-latency section, `make
+  kuairand-scale-report` re-renders it from `artifacts/deep_ranker/scale/`); change the
   generator, not the file. The committed `offline.md` is `make setup`, then `make paper-sasrec`,
-  then `make eval` (`make setup` includes `make train-ranker`). `make eval` re-runs give the same
-  bytes; `make train` runs on the CPU with fixed seeds, and two runs with the same worker / thread
-  counts gave identical weights; `make train-ranker` (one thread) gives the same model. The committed
+  then `make eval` (`make setup` includes `make train-ranker` and `make train-deep`). `make eval`
+  re-runs give the same bytes; `make train` runs on the CPU with fixed seeds, and two runs with the
+  same worker / thread counts gave identical weights; `make train-ranker` (one thread) gives the
+  same model, `make train-deep` (CPU, 4 threads) the same weights. The committed
   `agent.md` is a fresh database (`make setup`: no orders, stock as ingested), then `make
   agent-eval`, then `make agent-latency` with the services up; re-runs differ only in their
   latency sections, and the report says when the database had orders (each one took a unit of
@@ -109,7 +113,8 @@ ml/                         Python 3.12 uv project (own .venv); run modules from
   data/                     download, prefilter_meta, preprocess, catalog, verify, text_embed,
                             ingest, seed_redis
   models/                   pop, itemcf, sasrec (+ train_sasrec), rrf, ranker (+ train_ranker:
-                            LightGBM LambdaRank), pctr (logistic regression)
+                            LightGBM LambdaRank), pctr (logistic regression), deep (+ train_deep:
+                            M8's deep ranker on Office Products)
   ranking/                  candidates (the api's recall + RRF replayed), features, onnx_trees
                             (LightGBM -> ONNX TreeEnsembleRegressor)
   samples/                  export (events_raw -> Parquet by day), job (PySpark: attribution,
@@ -194,7 +199,7 @@ artifacts/   (ignored) models/sasrec, models/ranker, models/pctr, bundles/<versi
 ## Commands
 
 ```
-make setup         # up, data, ingest, train, train-ranker, eval, bundle, seed, web-install:
+make setup         # up, data, ingest, train, train-ranker, train-deep, eval, bundle, seed, web-install:
                    # clean checkout -> demo
 make up            # images + compose up --wait (event pipeline and monitoring too) + migrations
 make images        # cross-compile api, aggregator, billing into .cache/linux, build recloop/go:dev
@@ -213,17 +218,22 @@ make kuairand-kaggle   # the Kaggle notebook -> artifacts/deep_ranker/kaggle/kua
 make kuairand-reference  # LightGBM on a tenth of train, one thread -> artifacts/deep_ranker/reference
 make kuairand-scale    # the downloaded Kaggle run vs the reference, ONNX checked row by row ->
                        # docs/results/deep_ranker_scale.md (kuairand-scale-report re-renders it)
+make kuairand-latency  # its ONNX model on the CPU, 1-1,000 rows a call, 1 and 2 threads (quiet
+                       # machine: no Docker container; KUAIRAND_LATENCY_FLAGS=--containers-ok: the
+                       # load only, containers recorded) -> deep_ranker_scale.md's latency section
 make ingest        # migrations + items (text_emb, simulated stock) / users into PostgreSQL
 make train         # SASRec grid on train/valid (CPU, ~11 min) -> artifacts/models/sasrec
 make paper-sasrec  # re-run MiniOneRec's sasrec.py on the split (~18 min; make eval picks it up)
 make train-ranker  # LightGBM LambdaRank on the validation split (~7 min) -> artifacts/models/ranker
-make eval          # Pop / ItemCF / SASRec / RRF / LambdaRank -> docs/results/offline.md (needs
-                   # train and train-ranker; no database)
+make train-deep    # the deep ranker (M8) on the validation split (CPU, ~5 min) -> artifacts/models/deep
+make eval          # Pop / ItemCF / SASRec / RRF / LambdaRank / Deep -> docs/results/offline.md
+                   # (needs train, train-ranker and train-deep; no database)
 make ann           # ANN benchmark + index updates -> docs/results/ann.md (~25 min; idle machine:
                    # it marks the report preliminary when the load average is above 2 at the start)
 make bundle        # artifacts/bundles/<version> (ONNX encoder, FAISS, ItemCF/Pop tables, M4: feature
-                   # tables, ONNX ranker, pCTR if trained); current -> it only when there is none
-                   # (BUNDLE_FLAGS=--current forces it; --sasrec PATH, --no-ranker, --no-pctr)
+                   # tables, ONNX ranker, pCTR if trained, M8: ONNX deep ranker); current -> it only
+                   # when there is none (BUNDLE_FLAGS=--current forces it; --sasrec PATH,
+                   # --no-ranker, --no-deep, --no-pctr)
 make seed          # FLUSHDB both Redis instances (cache first), load dataset users' train-period
                    # history + demo users into the state Redis
 make rebuild-redis # seed + replay events_raw (FROM=db, default) or the event log (FROM=log)
@@ -244,6 +254,9 @@ make load          # latency experiments -> docs/results/latency.md (~2 h; idle 
                    # report marks itself preliminary if the VM is not 8 CPUs or the machine is busy;
                    # LOAD_FLAGS='--resume "<reason>"' continues results.json, the report says so)
 make load-smoke    # 1 repeat, 15 s runs -> artifacts/latency/smoke.md (development)
+make load-ladder   # only the ladder, on the bundle the bench api serves -> LADDER_OUT (M8: old.json
+                   # and new.json in artifacts/latency/deep/, without and with the deep ranker)
+make load-deep-report  # the two ladders side by side -> docs/results/latency_deep.md
 make latency-report  # re-render latency.md from artifacts/latency/results.json
 make billing       # overdelivery + billing-drill -> docs/results/billing.md (~75 min; stack, model
                    # server and api up; reseeds Redis; refuses to run while other campaigns are
@@ -264,8 +277,10 @@ make pctr-report   # docs/results/pctr.md from artifacts/models/pctr/eval
 make collect       # standing campaigns + COLLECT_SECONDS (900) of simulated traffic for samples
 make release-drill # NEW=<version> BAD=<version>: canary 5% -> full rollout, then BAD activated
                    # and rolled back, under traffic (~35 min) -> docs/results/release.md
+                   # (RELEASE_NAME=deep -> artifacts/release/deep/, release_deep.md)
 make ab            # A/A, then RRF vs LightGBM, 2 x 20 min of traffic -> artifacts/ab/; then
-                   # `make samples` and `make ab-report` -> docs/results/ab.md
+                   # `make samples` and `make ab-report` -> docs/results/ab.md (AB_TEST=deep:
+                   # LightGBM vs the deep ranker -> artifacts/ab/deep/, ab_deep.md)
 make agent-cases   # regenerate agent/eval/cases.jsonl from the items table (read-only)
 make agent-eval    # shopping assistant: baseline + oracle agents -> docs/results/agent.md (~1 min)
 make serve-agent   # shopping assistant service on :18083 (POST /v1/chat; rules parser unless
@@ -971,3 +986,45 @@ interpreter at exit: `ORT_DISABLE_TELEMETRY=1` (Makefile, model-server image, `m
   label and AUC / GAUC on like; on random_test MMoE leads AUC, GAUC and NDCG@10 on click and long
   view. ONNX against PyTorch
   4.1e-05 at most; PyTorch on the CPU against Kaggle's GPU predictions 5.5e-06.
+- Stage 5 (design §24.4, §19 2026-12-12), the store's version: `ml/models/deep.py` (`Deep`, a
+  model of `make eval`) re-ranks RRF's 300 candidates from LambdaRank's 10 features (standardised,
+  missing = 0 plus a flag, ranks as log(rank)), the candidate's item embedding and DIN attention
+  over the history (SASRec's embeddings), 3 DCN-v2 cross layers, an MLP and a tower; one target
+  (`next`). `make train-deep`: softmax cross-entropy over each query's candidates, LambdaRank's 4
+  folds, grid {embeddings frozen / fine-tuned} x {lr 1e-3, 3e-4}, refit on every query for the
+  mean best epochs. Bundle: `ranking.deep` (model "deep", `deep_ranker.onnx` = `deep.Serve`:
+  features (n, 10) float32 with NaN, items (n,) int64, history (10,) int64 left-padded with -1 ->
+  scores (n, targets); checked against PyTorch on every validation candidate, `deep_golden.json`
+  = rank_golden's queries) next to LightGBM's `ranking.ranker`. The model server loads each
+  ranker entry by its model type (`ranking.RUNNERS`; another type refuses the bundle) and Rank
+  returns `deep_ranker` and `deep_scores` (one `TargetScores` per target) besides LightGBM's.
+  The api: ranker `deep` orders by the first target's scores; served items log `deep` (payload
+  `deep_target`) next to `lgbm`, for every rank variant; a rank-layer variant naming a ranker
+  not in `ranking.Names` is refused (admin PUT 400; the loader keeps the previous config, at
+  startup the api does not start), and so is an unknown `RANKER`. Tests:
+  `ml/tests/test_deep_rank.py`, model_server's `test_ranking.py`, serving's `rank_test.go`.
+- The committed stage-5 reports (2026-12-12 UTC, this Mac with the compose stack and another
+  project's three containers up, Docker's VM 14 CPUs, the 1-minute load ~3.6 from macOS's storage
+  service: both ladders are marked preliminary): `make load-ladder
+  LADDER_OUT=artifacts/latency/deep/old.json` with `2026-12-11-sasrec64-23addead` active (LightGBM
+  only); `make bundle BUNDLE_FLAGS="--sasrec artifacts/models/sasrec/trials/8.pt"` (the bad release
+  `2026-12-12-sasrec64-b3690fec`); the model server and the api on the host; `make release-drill
+  NEW=2026-12-12-sasrec64-2b33a987 BAD=2026-12-12-sasrec64-b3690fec RELEASE_NAME=deep` (2b33a987
+  stays active); `make ab AB_TEST=deep`; `make samples SAMPLES_FLAGS="--complete-through <the A/B's
+  end + 30 min>"`, `make ab-report AB_TEST=deep`; the standing campaigns ended (`DELETE
+  /v1/campaigns/{id}`), `rank-ab-v2` stopped and the host servers stopped (the first ladder's
+  setup); `make load-ladder LADDER_OUT=artifacts/latency/deep/new.json`, `make load-deep-report`;
+  `make bench-down`, `make kuairand-latency KUAIRAND=27K KUAIRAND_LATENCY_FLAGS=--containers-ok`
+  (System Settings quit first: its Storage page kept the storage scan at ~100 % CPU and the load
+  above 2 for hours; with it closed the load fell below 2 within 2 minutes).
+  The day held 12.6 M events, most of them the ladder's: the sample job's first run failed reading
+  an LZ4 spill file back ("Stream is corrupted"); its Spark step passed with
+  `PYSPARK_SUBMIT_ARGS="--conf spark.io.compression.codec=zstd pyspark-shell"` (the codec does not
+  change the output). The canary passed, the bad release went back in one switch; the A/A and SRM
+  pass, home CTR deep - LightGBM -0.0003 [-0.0009, +0.0002]. The A/A and the A/B split the users
+  alike (the rank layer's buckets), so `ab_report.py` quotes the A/A next to every A/B metric with
+  p < 0.05 (sponsored CTR +28.6 %, the same users +15.3 % in the A/A). The SLO holds up to 600/s
+  with the deep ranker, 800/s without (at 800/s the breakers keep reopening and a degraded list is
+  not cached); below that P99 is 2.5-3.2 ms higher and the model server's CPU about doubles. The
+  KuaiRand ranker's ONNX model scores 300 rows a call in 2.8 ms (P99 2.9) on 2 threads, 3.6 ms
+  (P99 4.0) on 1.

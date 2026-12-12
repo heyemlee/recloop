@@ -427,3 +427,22 @@ def test_a_breaker_open_from_the_warm_up_is_named_as_such():
     assert "was open in 3 of 3 runs at 400/s (the worst run 2.0 % degraded; in 3 of them it had " \
         "opened in the warm-up)" in text  # fmt: skip
     assert "never filled" not in text  # the hit rate is the same at every rate
+
+
+def test_compare_puts_two_ladders_side_by_side():
+    a, b = results(), results()
+    redis = {"state": {"policy": "noeviction", "maxmemory_mb": 1024}, "cache": {"policy": "allkeys-lru", "maxmemory_mb": 384}}  # fmt: skip
+    for d, v, deep in ((a, "va", None), (b, "vb", "deep")):
+        d["meta"]["serving"] = {"bundle": v, "ranker": "lightgbm", "deep": deep, "pctr": None, "rank_experiments": [], "redis": redis}  # fmt: skip
+    for r in b["runs"]:
+        if r["experiment"] == "ladder":
+            r["server"]["stage_p99_ms"]["rank"] = 9.0
+            r["containers_mid_run"]["model-server"] = {"cpu_pct": 150.0}
+    md = report.render_compare(a, b)
+    assert md == report.render_compare(copy.deepcopy(a), copy.deepcopy(b))
+    assert "A is bundle `va` (LightGBM), B is `vb` (LightGBM and the deep ranker)" in md
+    assert "- B: Served: bundle `vb` with a LightGBM ranker and the deep ranker" in md
+    assert md.count("**Preliminary.**") == 0  # an idle 8-CPU machine in both
+    assert "| 100 | 2.5 | 2.5 | 12.0 | 12.0 | – | 9.0 |" in md  # median P99 of 11, 12, 13
+    assert "| 3/3 | 3/3 | – | 150 % |" in md
+    assert "A 200/s, B 200/s." in md  # 400/s misses the SLO in both

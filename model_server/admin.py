@@ -60,7 +60,7 @@ CALLS = Counter(
 )
 RANK_SECONDS = Histogram(
     "recloop_ms_rank_seconds",
-    "Rank latency inside the model server by stage (features, scores, ads, total).",
+    "Rank latency inside the model server by stage (features, scores, deep, ads, total).",
     ["stage"],
     buckets=BUCKETS,
 )

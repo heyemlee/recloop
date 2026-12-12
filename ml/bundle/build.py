@@ -23,20 +23,25 @@ Writes artifacts/bundles/{version}/ and points artifacts/bundles/current at it:
                          and scores) with the features and scores Python computed for them
   pctr.json              M4, when `make train-pctr` has run: the logistic-regression pCTR and
                          golden rows
+  deep_ranker.onnx       M8: the deep ranker (ml.models.deep.Serve: one request's features,
+                         items and history -> a logit per target), exported from
+  deep_ranker.pt         its checkpoint (`make train-deep`)
+  deep_golden.json       M8: rank_golden.json's queries with the deep ranker's scores
 
 The builder checks its own output before publishing it: the ONNX encoder must reproduce the
 PyTorch user vectors, the golden histories run through ONNX + FAISS (in a process without
-PyTorch, ml.bundle.faiss_index) must return the PyTorch top-20, and the ONNX ranker must give
-LightGBM's scores on every validation candidate.
+PyTorch, ml.bundle.faiss_index) must return the PyTorch top-20, the ONNX ranker must give
+LightGBM's scores on every validation candidate, and the ONNX deep ranker PyTorch's.
 
 A new bundle is published next to the others; `current` moves to it only when there is none
 yet or with --current. Releasing it (canary, activation, rollback) goes through the api's
 release endpoints (design §6), which serve whatever version model_versions says is active.
 
-Needs `make train`, `make train-ranker` and `make eval` first (the SASRec checkpoint, the
-ranker, and offline.json for the tuned ItemCF parameters and the offline metrics).
+Needs `make train`, `make train-ranker`, `make train-deep` and `make eval` first (the SASRec
+checkpoint, the rankers, and offline.json for the tuned ItemCF parameters and the offline
+metrics).
 
-Usage: python -m ml.bundle.build [--current] [--no-ranker] [--no-pctr]
+Usage: python -m ml.bundle.build [--current] [--no-ranker] [--no-deep] [--no-pctr]
 """
 
 from __future__ import annotations
@@ -61,8 +66,8 @@ import torch
 from ml import paths
 from ml.data import download
 from ml.eval.splits import HISTORY_LEN, NUM_ITEMS, Split, load_split, train_sequences
+from ml.models import deep, train_deep, train_ranker, train_sasrec
 from ml.models import pctr as pctr_mod
-from ml.models import train_ranker, train_sasrec
 from ml.models.itemcf import ItemCF, ItemCFParams
 from ml.models.pop import Pop
 from ml.models.ranker import LambdaRank
@@ -82,6 +87,7 @@ GOLDEN_SEED = 20261106
 ONNX_TOLERANCE = 1e-4
 RANK_GOLDEN_QUERIES = 32
 RANKER_TOLERANCE = 1e-4
+DEEP_TOLERANCE = 1e-4  # ONNX against PyTorch, per logit
 FORMAT = 1
 
 
@@ -217,32 +223,10 @@ def ranker_files(stage: Path, ranker: LambdaRank, valid: Split) -> dict:
     if worst > RANKER_TOLERANCE:
         raise SystemExit(f"ONNX ranker differs from LightGBM: max |diff| {worst:.2e}")
 
-    rng = np.random.default_rng(GOLDEN_SEED + 2)
-    picks = np.sort(rng.choice(len(valid), size=RANK_GOLDEN_QUERIES, replace=False))
     queries = []
-    for i in picks:
-        row = c.row(int(i))
-        # Scores travel as float32 (proto); the expected features are computed from those.
-        hits = [[[src, rk, float(np.float32(sc))] for src, rk, sc in h] for h in row["hits"]]
-        one = cand_mod.Candidates(
-            items=c.items[i : i + 1],
-            rrf=c.rrf[i : i + 1],
-            ranks={s: c.ranks[s][i : i + 1] for s in c.ranks},
-            scores={
-                s: c.scores[s][i : i + 1].astype(np.float32).astype(np.float64) for s in c.scores
-            },
-        )
-        xf = feat.compute(one, [valid.history[i]], ranker.tables)[0][c.valid()[i]]
-        queries.append(
-            {
-                "valid_row": int(i),
-                "history": [int(h) for h in valid.history[i]],
-                "items": row["items"],
-                "hits": hits,
-                "features": [_nan_to_none(r) for r in xf],
-                "scores": [round(float(v), 6) for v in ranker.booster.predict(xf, raw_score=True)],
-            }
-        )
+    for q, xf in golden_rank_queries(c, valid, ranker.tables):
+        scores = ranker.booster.predict(xf, raw_score=True)
+        queries.append(q | {"scores": [round(float(v), 6) for v in scores]})
     _write_json(
         stage / "rank_golden.json",
         {
@@ -257,6 +241,76 @@ def ranker_files(stage: Path, ranker: LambdaRank, valid: Split) -> dict:
         "checked_rows": int(len(rows)),
         "golden_queries": len(queries),
     }
+
+
+def golden_rank_queries(c: cand_mod.Candidates, valid: Split, tables: feat.ItemTables):
+    """RANK_GOLDEN_QUERIES validation queries as the model server receives them (the sources'
+    scores travel as float32), each with the features Python computes from that: (query, rows)."""
+    rng = np.random.default_rng(GOLDEN_SEED + 2)
+    picks = np.sort(rng.choice(len(valid), size=RANK_GOLDEN_QUERIES, replace=False))
+    for i in picks:
+        row = c.row(int(i))
+        # Scores travel as float32 (proto); the expected features are computed from those.
+        hits = [[[src, rk, float(np.float32(sc))] for src, rk, sc in h] for h in row["hits"]]
+        one = cand_mod.Candidates(
+            items=c.items[i : i + 1],
+            rrf=c.rrf[i : i + 1],
+            ranks={s: c.ranks[s][i : i + 1] for s in c.ranks},
+            scores={
+                s: c.scores[s][i : i + 1].astype(np.float32).astype(np.float64) for s in c.scores
+            },
+        )
+        xf = feat.compute(one, [valid.history[i]], tables)[0][c.valid()[i]]
+        yield (
+            {
+                "valid_row": int(i),
+                "history": [int(h) for h in valid.history[i]],
+                "items": row["items"],
+                "hits": hits,
+                "features": [_nan_to_none(r) for r in xf],
+            },
+            xf,
+        )
+
+
+def deep_files(stage: Path, model: deep.Deep, valid: Split) -> dict:
+    """deep_ranker.onnx + deep_ranker.pt, checked against PyTorch on every validation query's
+    candidates (one request each, as the model server runs it), and deep_golden.json."""
+    path = stage / "deep_ranker.onnx"
+    deep.export_onnx(model.net, path)
+    shutil.copyfile(train_deep.OUT / "model.pt", stage / "deep_ranker.pt")
+    c = model.rrf.candidates(valid)
+    x = feat.compute(c, valid.history, model.tables)
+    hist = valid.history_matrix()
+    want = deep.predict(model.net, x, c.items, hist)
+    sess = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+    worst, rows = 0.0, 0
+    for i in range(len(valid)):
+        keep = c.items[i] >= 0
+        feed = {"features": x[i][keep], "items": c.items[i][keep], "history": hist[i]}
+        got = sess.run(None, feed)[0][:, 0]
+        worst = max(worst, float(np.abs(got - want[i][keep]).max(initial=0.0)))
+        rows += int(keep.sum())
+    if worst > DEEP_TOLERANCE:
+        raise SystemExit(f"ONNX deep ranker differs from PyTorch: max |diff| {worst:.2e}")
+    queries = []
+    for q, xf in golden_rank_queries(c, valid, model.tables):
+        h = np.full((1, HISTORY_LEN), -1, dtype=np.int64)
+        h[0, HISTORY_LEN - len(q["history"]) :] = q["history"]
+        items = np.asarray(q["items"], dtype=np.int64)
+        s = deep.predict(model.net, xf[None], items[None], h)[0]
+        queries.append(q | {"scores": [[round(float(v), 6)] for v in s]})
+    _write_json(
+        stage / "deep_golden.json",
+        {
+            "features": list(feat.FEATURES),
+            "targets": list(deep.TARGETS),
+            "feature_tolerance": 1e-5,
+            "score_tolerance": DEEP_TOLERANCE,
+            "queries": queries,
+        },
+    )
+    return {"onnx_max_abs_diff": worst, "checked_rows": rows, "golden_queries": len(queries)}
 
 
 def pctr_file(stage: Path, valid_x: np.ndarray) -> dict | None:
@@ -344,6 +398,7 @@ def build(
     with_ranker: bool = True,
     with_pctr: bool = True,
     sasrec_path: Path | None = None,
+    with_deep: bool = True,
 ) -> Path:
     if not train_sasrec.CHECKPOINT.exists():
         raise SystemExit("no SASRec checkpoint: run `make train` first")
@@ -363,6 +418,12 @@ def build(
             raise SystemExit("no ranker: run `make train-ranker` first (or --no-ranker)")
         rrf = RRF({"sasrec": sasrec, "itemcf": itemcf, "pop": pop}, cand_mod.CONTROL_WEIGHTS)
         ranker, ranker_tuning = LambdaRank.load(train_ranker.OUT, rrf, tables)
+    deep_model = None
+    if with_deep:
+        if not (train_deep.OUT / "model.pt").exists():
+            raise SystemExit("no deep ranker: run `make train-deep` first (or --no-deep)")
+        rrf = RRF({"sasrec": sasrec, "itemcf": itemcf, "pop": pop}, cand_mod.CONTROL_WEIGHTS)
+        deep_model, deep_tuning = deep.Deep.load(train_deep.OUT, rrf, tables)
 
     BUNDLES.mkdir(parents=True, exist_ok=True)
     stage = BUNDLES / f".staging-{os.getpid()}"
@@ -402,6 +463,29 @@ def build(
             "cv": ranker_tuning["trials"][ranker_tuning["selected"]]["cv"],
             "test": _test_summary(test),
             "golden_file": "rank_golden.json",
+            **checks,
+        }
+    if deep_model is not None:
+        checks = deep_files(stage, deep_model, load_split("valid"))
+        ranking["deep"] = {
+            "model": "deep",
+            "file": "deep_ranker.onnx",
+            "checkpoint_file": "deep_ranker.pt",
+            "inputs": {
+                "features": "float32 (n, 10): the ranking features, NaN = missing",
+                "items": "int64 (n,): the candidates' item ids",
+                "history": f"int64 ({HISTORY_LEN},): item ids, most recent last, left-padded "
+                "with -1",
+            },
+            "output": "scores: float32 (n, targets), a logit per target",
+            "targets": list(deep.TARGETS),
+            "params": deep_tuning["params"],
+            "epochs": deep_tuning["epochs"],
+            "cv": deep_tuning["trials"][deep_tuning["selected"]]["cv"],
+            "test": _test_summary(offline["models"].get("Deep")),
+            "golden_file": "deep_golden.json",
+            "torch": torch.__version__,
+            "opset": 18,
             **checks,
         }
     pctr_info = None
@@ -507,6 +591,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument(
         "--no-ranker", action="store_true", help="feature tables only, no LightGBM ranker"
     )
+    p.add_argument("--no-deep", action="store_true", help="leave the deep ranker out (M8)")
     p.add_argument("--no-pctr", action="store_true", help="leave the pCTR model out")
     p.add_argument(
         "--sasrec",
@@ -519,6 +604,7 @@ def main(argv: list[str] | None = None) -> None:
         with_ranker=not args.no_ranker,
         with_pctr=not args.no_pctr,
         sasrec_path=args.sasrec,
+        with_deep=not args.no_deep,
     )
     manifest = json.loads((final / "manifest.json").read_text())
     print(f"bundle   {manifest['version']}  ({len(manifest['files'])} files)")
@@ -533,6 +619,12 @@ def main(argv: list[str] | None = None) -> None:
         print(
             f"ranker   {r['rounds']} trees as ONNX, max |diff| to LightGBM {r['onnx_max_abs_diff']:.1e} "
             f"over {r['checked_rows']:,} validation candidates; {r['golden_queries']} golden queries"
+        )
+    d = manifest["ranking"].get("deep")
+    if d:
+        print(
+            f"deep     {d['epochs']} epochs as ONNX, max |diff| to PyTorch {d['onnx_max_abs_diff']:.1e} "
+            f"over {d['checked_rows']:,} validation candidates; {d['golden_queries']} golden queries"
         )
     pc = manifest.get("pctr")
     print(

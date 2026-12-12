@@ -210,7 +210,7 @@ func validExperiment(e store.ExperimentRow) error {
 	if total != 100 {
 		return errors.New("variants: the shares must add up to 100")
 	}
-	return nil
+	return checkRankVariants(e.Layer, vs)
 }
 
 func (s *Server) adminFault(w http.ResponseWriter, r *http.Request) {

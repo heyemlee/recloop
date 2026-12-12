@@ -58,6 +58,15 @@ def mlp(sizes: tuple[int, ...]) -> nn.Sequential:
     return nn.Sequential(*layers)
 
 
+def din(unit: nn.Module, q: torch.Tensor, k: torch.Tensor, keep: torch.Tensor) -> torch.Tensor:
+    """DIN's attention: query q (B, I) over keys k (B, L, I), the keys where keep (B, L); (B, I).
+    `unit` scores each key from [k, q, k * q, k - q]; no keys gives a zero vector."""
+    q = q[:, None, :].expand_as(k)
+    score = unit(torch.cat([k, q, k * q, k - q], -1)).squeeze(-1)  # (B, L)
+    w = torch.softmax(score.masked_fill(~keep, -1e9), -1) * keep
+    return (w[..., None] * k).sum(1)
+
+
 class Ranker(nn.Module):
     def __init__(self, cfg: Config, sizes: Sizes):
         super().__init__()
@@ -82,13 +91,9 @@ class Ranker(nn.Module):
         )
 
     def attend(self, video, tag, seq_video, seq_tag) -> torch.Tensor:
-        q = torch.cat([self.video(video), self.tag(tag)], -1)[:, None, :]  # (B, 1, I)
+        q = torch.cat([self.video(video), self.tag(tag)], -1)  # (B, I)
         k = torch.cat([self.video(seq_video), self.tag(seq_tag)], -1)  # (B, L, I)
-        q = q.expand_as(k)
-        score = self.unit(torch.cat([k, q, k * q, k - q], -1)).squeeze(-1)  # (B, L)
-        keep = seq_video != 0
-        w = torch.softmax(score.masked_fill(~keep, -1e9), -1) * keep  # no keys: all 0
-        return (w[..., None] * k).sum(1)
+        return din(self.unit, q, k, seq_video != 0)
 
     def forward(self, b: dict[str, torch.Tensor]) -> torch.Tensor:
         """(B, tasks) logits."""

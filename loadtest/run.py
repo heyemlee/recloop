@@ -270,6 +270,7 @@ def serving_setup() -> dict:
     return {
         "bundle": version,
         "ranker": ranker,
+        "deep": ((manifest.get("ranking") or {}).get("deep") or {}).get("model"),  # M8
         "pctr": (manifest.get("pctr") or {}).get("model"),
         "rank_experiments": rank_experiments,
         "redis": redis,

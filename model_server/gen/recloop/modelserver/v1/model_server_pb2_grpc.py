@@ -59,7 +59,8 @@ class ModelServerServicer:
 
     def Rank(self, request, context):
         """Describes and scores candidates with the bundle's ranking models (M4): the ranker's
-        features and LightGBM score of every organic candidate, and the pCTR of every ad candidate.
+        features and LightGBM score of every organic candidate, and the pCTR of every ad candidate;
+        with a deep ranker in the bundle (M8), also its score per target.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')

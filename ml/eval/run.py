@@ -16,7 +16,9 @@
   * RRF is the api's ranking (weighted reciprocal rank fusion of the three sources' top 200,
     300 candidates; both variants of the recall experiment). LambdaRank is the LightGBM ranker
     over RRF's candidates, trained on the validation split by `make train-ranker` and loaded
-    here (M4).
+    here (M4). Deep is the deep ranker over the same candidates and features (DCN-v2 + target
+    attention, SASRec's item embeddings as its start), trained the same way by `make
+    train-deep` (M8).
 
 Writes docs/results/offline.md (rendered by ml.eval.report) and artifacts/eval/offline.json.
 Does not touch the database.
@@ -37,7 +39,7 @@ from ml import paths
 from ml.data import preprocess
 from ml.eval import bootstrap, calc_check, metrics, minionerec_sasrec, report
 from ml.eval.splits import NUM_ITEMS, Split, item_sids, load_split, sid_codes, train_sequences
-from ml.models import train_ranker, train_sasrec
+from ml.models import deep, train_deep, train_ranker, train_sasrec
 from ml.models.itemcf import ItemCF, ItemCFParams, cooccurrence
 from ml.models.pop import Pop
 from ml.models.ranker import LambdaRank
@@ -135,6 +137,7 @@ PAIRS = (
     ("RRF", "SASRec"),
     ("LambdaRank", "RRF"),
     ("LambdaRank", "SASRec"),
+    ("Deep", "LambdaRank"),
 )
 
 
@@ -220,6 +223,27 @@ def load_ranker(rrf: RRF, pop_counts: np.ndarray) -> tuple[LambdaRank, dict]:
     return LambdaRank.load(train_ranker.OUT, rrf, feat.ItemTables.build(pop_counts))
 
 
+def load_deep(rrf: RRF, pop_counts: np.ndarray) -> tuple[deep.Deep, dict]:
+    if not (train_deep.OUT / "model.pt").exists():
+        raise SystemExit("no deep ranker: run `make train-deep` first")
+    return deep.Deep.load(train_deep.OUT, rrf, feat.ItemTables.build(pop_counts))
+
+
+def deep_summary(tuning: dict) -> dict:
+    """How the deep ranker was trained: its grid by fold (best epochs, held-out NDCG@10)."""
+    return {k: v for k, v in tuning.items() if k not in ("trials", "train")} | {
+        "train": {k: v for k, v in tuning["train"].items() if k != "curve"},
+        "trials": [
+            {k: v for k, v in t.items() if k != "folds"}
+            | {
+                "epochs": [f["best_epoch"] for f in t["folds"]],
+                "fold_ndcg10": [f["held_out"]["NDCG@10"] for f in t["folds"]],
+            }
+            for t in tuning["trials"]
+        ],
+    }
+
+
 def ranking_summary(rrf: RRF, test: Split, tuning: dict) -> dict:
     """What the ranker could reach (target among the candidates) and how it was trained."""
     c = rrf.candidates(test)
@@ -281,15 +305,22 @@ def main() -> None:
     ranker, ranker_tuning = load_ranker(rrf, pop.counts)
     if ranker_tuning["recall"]["itemcf_params"] != best_params.__dict__:
         raise SystemExit("the ranker was trained on another ItemCF: run `make train-ranker` again")
-    models = [pop, itemcf, sasrec, rrf, rrf_heavy, ranker]
+    deep_model, deep_tuning = load_deep(rrf, pop.counts)
+    if deep_tuning["recall"] != ranker_tuning["recall"]:
+        raise SystemExit(
+            "the deep ranker was trained on other recall models: run `make train-deep`"
+        )
+    models = [pop, itemcf, sasrec, rrf, rrf_heavy, ranker, deep_model]
+    tuned = {ranker.name: ranker_tuning, deep_model.name: deep_tuning}  # fitted on valid
 
     resampler = bootstrap.Resampler.build(test.user)
     results, test_values, calc_checks = {}, {}, []
     for model in models:
-        if model is ranker:
+        if model.name in tuned:
             # Trained on the validation split: its in-sample numbers say nothing; report the
             # cross-validated ones of the selected configuration instead.
-            valid_point = {"item": ranker_tuning["trials"][ranker_tuning["selected"]]["cv"]}
+            t = tuned[model.name]
+            valid_point = {"item": t["trials"][t["selected"]]["cv"]}
         else:
             valid_values = ev.per_sample(model.score(valid), valid)
             valid_point = {rule: _point(v) for rule, v in valid_values.items()}
@@ -299,7 +330,7 @@ def main() -> None:
         results[model.name] = {
             "description": model.describe(),
             "valid": valid_point,
-            "valid_kind": "cross-validated" if model is ranker else "held out",
+            "valid_kind": "cross-validated" if model.name in tuned else "held out",
             "test": {rule: _with_ci(v, resampler) for rule, v in values.items()},
         }
         # calc.py cross-check on the SID rule, K = 1..50.
@@ -349,6 +380,7 @@ def main() -> None:
         "sasrec_tuning": {k: v for k, v in tuning.items() if k != "trials"}
         | {"trials": [{k: v for k, v in t.items() if k != "curve"} for t in tuning["trials"]]},
         "ranking": ranking_summary(rrf, test, ranker_tuning),
+        "deep": deep_summary(deep_tuning),
         "sasrec_vs_paper": paper_comparison(
             test_values, sasrec_variants(tuning, test, ev, resampler), resampler
         ),

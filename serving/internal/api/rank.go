@@ -130,6 +130,11 @@ func addRanking(served *servedPayload, rk rendered, slots []cache.Slot, ictr *it
 			x := float64(v)
 			it.LGBM = &x
 		}
+		if v, ok := rk.deep[it.ItemID]; ok {
+			x := float64(v)
+			it.Deep = &x
+			served.DeepTarget = rk.deepTarget
+		}
 	}
 	if ictr == nil {
 		return

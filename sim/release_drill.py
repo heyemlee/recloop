@@ -93,7 +93,7 @@ def main(argv: list[str] | None = None) -> None:
         default=traffic_mod.THINK_MS,
         help="min,max pause between a session's page views",
     )
-    p.add_argument("--out", type=Path, default=OUT)
+    p.add_argument("--out", type=lambda s: Path(s).resolve(), default=OUT)
     args = p.parse_args(argv)
     if args.analyse:
         log = json.loads((args.out / "drill.json").read_text())

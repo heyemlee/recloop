@@ -134,3 +134,18 @@ The downloaded parameters exported with this checkout's torch (2.15.0) to ONNX o
 |---|---|---|---|
 | random_valid | 205,713 | 1.8e-05 | 5.2e-06 |
 | random_test | 322,152 | 4.1e-05 | 5.5e-06 |
+
+### Inference latency
+
+`ranker.onnx` with onnxruntime 1.31.1 on the CPU (Apple M4 Max, 36 GiB), one call after another, each on other rows of random_test (200 timed calls after 20 warm-up calls per row; the inputs prepared before timing). 300 rows is what the store's Rank scores per request; 2 threads are the bench model server's CPUs. The run started at a 1-minute load below 2 with 16 Docker containers running (named in latency.json): not the empty machine the other cost runs wait for.
+
+| Intra-op threads | Rows per call | P50 (ms) | P90 (ms) | P99 (ms) | Rows / s |
+|---|---|---|---|---|---|
+| 1 | 1 | 0.08 | 0.08 | 0.09 | 12,671 |
+| 1 | 50 | 0.66 | 0.67 | 0.69 | 75,913 |
+| 1 | 300 | 3.60 | 3.72 | 3.95 | 82,594 |
+| 1 | 1,000 | 13.18 | 13.37 | 14.08 | 75,616 |
+| 2 | 1 | 0.08 | 0.08 | 0.09 | 12,995 |
+| 2 | 50 | 0.59 | 0.60 | 0.60 | 85,044 |
+| 2 | 300 | 2.81 | 2.87 | 2.92 | 106,306 |
+| 2 | 1,000 | 9.89 | 10.02 | 10.39 | 101,602 |

@@ -94,19 +94,19 @@ TOOL_PKGS := github.com/bufbuild/buf/cmd/buf google.golang.org/protobuf/cmd/prot
 	fmt sim-world sim srm drill load load-smoke latency-report billing overdelivery billing-drill \
 	billing-report minionerec-gen minionerec-cost minionerec minionerec-replay gen-worker gen-ab \
 	nearline-report agent-cases agent-eval agent-eval-llm agent-review agent-agreement \
-	agent-eval-llm-smoke serve-agent agent-latency train-ranker spark-image samples test-samples \
+	agent-eval-llm-smoke serve-agent agent-latency train-ranker train-deep spark-image samples test-samples \
 	train-pctr pctr-report collect release-drill release-report ab ab-report clean-processed \
 	clean-artifacts kind-tools kind-up kind-images kind-data deploy kind-status deploy-runs \
 	deploy-rollout deploy-hpa deploy-keda deploy-drill deploy-report deploy-smoke kind-down lint-deploy \
 	kuairand kuairand-prepare kuairand-split kuairand-baselines kuairand-report kuairand-deep \
 	kuairand-deep-report kuairand-spark kuairand-samples test-kuairand-spark kuairand-pack \
-	kuairand-kaggle kuairand-reference kuairand-scale kuairand-scale-report
+	kuairand-kaggle kuairand-reference kuairand-scale kuairand-scale-report kuairand-latency
 
 help: ## List targets
 	@grep -hE '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) \
 		| awk 'BEGIN {FS = ":.*## "} {printf "  %-18s %s\n", $$1, $$2}'
 
-setup: up data ingest train train-ranker eval bundle seed web-install ## Everything from a clean checkout to a runnable demo
+setup: up data ingest train train-ranker train-deep eval bundle seed web-install ## Everything from a clean checkout to a runnable demo
 	@echo "ready: run make serve-model, make serve-api and make serve-web (three terminals)"
 
 # The Go services as linux binaries for the containers (aggregator, billing; api in the bench
@@ -201,6 +201,9 @@ kuairand-scale: ## Kaggle's run (artifacts/deep_ranker/kaggle/<version>/) vs the
 kuairand-scale-report: ## Re-render docs/results/deep_ranker_scale.md from artifacts/deep_ranker/scale/
 	$(PY) -m ml.deep_ranker.scale --report
 
+kuairand-latency: ## The KuaiRand ranker's ONNX inference latency on the CPU (quiet machine: no containers) -> deep_ranker_scale.md (KUAIRAND=27K; needs kuairand-scale)
+	$(PY) -m ml.deep_ranker.latency --version $(KUAIRAND) $(KUAIRAND_LATENCY_FLAGS)
+
 ingest: migrate ## Load items (with text embeddings and simulated stock) and users into PostgreSQL
 	$(PY) -m ml.data.ingest
 
@@ -213,7 +216,10 @@ paper-sasrec: ## Re-run MiniOneRec's own SASRec script on the split (~18 min; ma
 train-ranker: ## LightGBM LambdaRank on the validation split -> artifacts/models/ranker (~7 min; needs make train)
 	$(PY) -m ml.models.train_ranker
 
-eval: ## Offline evaluation of Pop / ItemCF / SASRec / RRF / LambdaRank -> docs/results/offline.md (no database)
+train-deep: ## The deep ranker (DCN-v2 + attention, M8) on the validation split -> artifacts/models/deep (CPU; needs make train)
+	$(PY) -m ml.models.train_deep
+
+eval: ## Offline evaluation of Pop / ItemCF / SASRec / RRF / LambdaRank / Deep -> docs/results/offline.md (no database)
 	$(PY) -m ml.eval.run
 
 ann: ## ANN benchmark + index updates -> docs/results/ann.md (~25 min; run on an idle machine)
@@ -340,6 +346,13 @@ load: bench-up k6 sim-world build-aggregator ## Latency experiments (bench profi
 	$(PY) -m loadtest.run --plan full $(LOAD_FLAGS)
 	$(PY) -m loadtest.report
 
+LADDER_OUT ?= artifacts/latency/ladder.json
+load-ladder: bench-up k6 sim-world build-aggregator ## Only make load's ladder, on the bundle the bench api serves -> LADDER_OUT (M8: artifacts/latency/deep/old.json, new.json)
+	$(PY) -m loadtest.run --plan full --only ladder --out $(LADDER_OUT)
+
+load-deep-report: ## docs/results/latency_deep.md: the ladder without (artifacts/latency/deep/old.json) and with the deep ranker (new.json)
+	$(PY) -m loadtest.report --compare artifacts/latency/deep/old.json artifacts/latency/deep/new.json --out docs/results/latency_deep.md
+
 load-smoke: bench-up k6 sim-world build-aggregator ## Short make load (1 repeat, 15 s runs) -> artifacts/latency/smoke.md
 	$(PY) -m loadtest.run --plan smoke --out artifacts/latency/smoke.json $(LOAD_FLAGS)
 	$(PY) -m loadtest.report --results artifacts/latency/smoke.json --out artifacts/latency/smoke.md
@@ -430,18 +443,20 @@ collect: sim-world build-aggregator ## Traffic for the training samples: standin
 	$(PY) -m sim.run --sessions 10000000 --max-seconds $(COLLECT_SECONDS) --concurrency 16 --think-ms 50,300 \
 		--out artifacts/sim/collect
 
-release-drill: sim-world ## Canary -> full rollout of NEW, then BAD rolled back, under traffic (~35 min) -> docs/results/release.md
-	$(PY) -m sim.release_drill --new $(NEW) --bad $(BAD) $(DRILL_FLAGS)
-	$(PY) -m analysis.release_report
+RELEASE_NAME ?=
+release-drill: sim-world ## Canary -> full rollout of NEW, then BAD rolled back, under traffic (~35 min) -> docs/results/release.md (RELEASE_NAME=deep: release_deep.md)
+	$(PY) -m sim.release_drill --new $(NEW) --bad $(BAD) --out artifacts/release$(if $(RELEASE_NAME),/$(RELEASE_NAME)) $(DRILL_FLAGS)
+	$(PY) -m analysis.release_report $(if $(RELEASE_NAME),--name $(RELEASE_NAME))
 
-release-report: ## Re-render docs/results/release.md from artifacts/release/drill.json
-	$(PY) -m analysis.release_report
+release-report: ## Re-render docs/results/release.md (RELEASE_NAME=deep: release_deep.md) from artifacts/release/[deep/]drill.json
+	$(PY) -m analysis.release_report $(if $(RELEASE_NAME),--name $(RELEASE_NAME))
 
-ab: sim-world build-aggregator ## A/A, then the A/B of the ranker (RRF vs LightGBM) on simulated traffic (2 x 20 min); then make samples, ab-report
-	$(PY) -m sim.ab $(AB_FLAGS)
+AB_TEST ?= lightgbm
+ab: sim-world build-aggregator ## A/A, then the A/B of the ranker (AB_TEST=lightgbm: RRF vs LightGBM; deep: LightGBM vs the deep ranker) on simulated traffic (2 x 20 min); then make samples, ab-report
+	$(PY) -m sim.ab --test $(AB_TEST) $(AB_FLAGS)
 
-ab-report: ## docs/results/ab.md from artifacts/ab/run.json and the sample job's impressions
-	$(PY) -m analysis.ab_report
+ab-report: ## docs/results/ab.md (AB_TEST=deep: ab_deep.md) from artifacts/ab/[deep/]run.json and the sample job's impressions
+	$(PY) -m analysis.ab_report --test $(AB_TEST)
 
 # ---------------------------------------------------------------- M5: local Kubernetes (kind)
 
