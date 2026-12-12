@@ -20,7 +20,7 @@
 | 模型与离线 | Python：PyTorch、FAISS、LightGBM；model-server 走 gRPC | 模型生态在 Python；gRPC 会把 deadline 跨服务传过去 |
 | 存储与消息 | PostgreSQL（+ pgvector）、Redis、Redpanda（Kafka API） | 业务数据和账本在 PostgreSQL；派生状态在 Redis；事件日志可以重放 |
 | 两个深挖 | A：推荐接口的延迟预算与降级（§5）<br>B：广告计费正确性（§9.3–9.4） | A 是通用的后端能力，能产出实测数字；B 是广告系统里最核心的正确性问题 |
-| 运行环境 | 一台 M4 Pro MacBook（12 核 / 24GB），不需要独立 GPU；开发用 docker compose，部署演示用本地 Kubernetes（kind，§23）；容器限 CPU / 内存；M8 的 KuaiRand-27K 在两张 T4 上训练（§24.3） | 数字可复现比规模大更重要；MiniOneRec 只做推理，用 Mac 的 GPU（MPS）就能跑（§11） |
+| 运行环境 | 一台 M4 Pro MacBook（12 核 / 24GB），不需要独立 GPU；开发用 docker compose，部署演示用本地 Kubernetes（kind，§23）；容器限 CPU / 内存；M8 在一台 M4 Max Mac Studio（14 核 / 36GB）上做，KuaiRand-27K 在 Kaggle 的两张 T4 上训练（§24.3） | 数字可复现比规模大更重要；MiniOneRec 只做推理，用 Mac 的 GPU（MPS）就能跑（§11） |
 
 **版本**
 
@@ -1019,6 +1019,8 @@ recloop/
 | 2026-12-12 | Office Products 版深度排序（`ml/models/deep.py`、`make train-deep`）：LambdaRank 的 10 个特征（缺失值标准化后填 0，另加 10 个缺失标记，排名取 log(rank)）、候选的 item embedding 和对历史的 target attention（DIN 的打分单元）拼起来，过 3 层 DCN-v2 交叉、MLP 和塔；损失是每个查询的候选上的 softmax 交叉熵（目标是正例）；用 LambdaRank 的 4 折选参数（SASRec 的 embedding 冻结或微调 × 学习率 1e-3 / 3e-4，按留出的 NDCG@10），全部查询上按各折最好 epoch 的平均重训；CPU 4 线程、固定种子 | 每个查询只有一个正例，listwise 的损失和评估一致；验证期只有 2,536 个查询，embedding 从 SASRec 开始（冻结在交叉验证里最好，0.1983 对微调的 0.1951）；同样的候选、特征和折才能和 LambdaRank 配对比较；CPU 上重训权重逐位相同（MPS 不能，见 2026-12-11 那条） |
 | 2026-12-12 | 新 bundle 同时带两个排序模型：`ranking.ranker`（LightGBM）和 `ranking.deep`（深度模型），各自记模型类型；模型服务按类型加载，不认识的类型拒绝整个 bundle；Rank 每次两个都算，served 日志每个商品记 `lgbm` 和 `deep`；A/B 在同一个 bundle 里比 rank 层的 `{"ranker": "lightgbm"}` 和 `{"ranker": "deep"}`，灰度和回滚照 M4（§6） | 和 M4 一样，两个 rank 变体用同一个 bundle、同一次 Rank 调用，A/B 只差排序，不掺进 bundle 版本的差别，也不用让一个变体固定到另一个版本；只带 LightGBM 的旧 bundle 照常加载，新旧版本同时在线（§24.4）；两个都算的代价在压测里量 |
 | 2026-12-12 | 阶段 5 的发布演练、A/B 和压测写进新文件（`release_deep.md`、`ab_deep.md`、`latency_deep.md`），M4 的报告不动；A/A 是 lightgbm 对 lightgbm，A/B 是 lightgbm 对 deep；压测在这台机器上用同一个计划跑两遍 ladder，一遍是只带 LightGBM 的 bundle，一遍是带深度模型的；KuaiRand 的推理延迟在 compose 栈和其他容器开着时测，只等负载降到 2 以下，报告里写明（用户定） | M4 的报告记录的是 M4 的系统，压测还是另一台机器测的，和这次的数不能直接比；同一台机器、同一个计划，两遍之差才是深度模型的开销。别的项目的容器一直开着，不为测量停掉 |
+| 2026-12-12 | M8 收尾：技术报告 `deep_ranker_report.md` 由 `ml/deep_ranker/report.py`（`make deep-ranker-report`）生成，只读各阶段写下的结果文件（1K 的基线和消融、27K 的结果和推理延迟、`offline.json`、阶段 5 的发布演练、A/B 和两遍 ladder），不重算任何数；结论句跟着区间走（比如"LightGBM 领先"只在完整网络对它有更差、没有更好的指标时才写），消融总表每格是值，▲ / ▼ 表示和左边一列的配对区间不含 0；§24 按实际结果定稿（§24.7） | 阶段 6 的完成标准是报告都由生成器写、重跑一致；手写的结论在结果变了以后会和表对不上 |
+| 2026-12-12 | `offline.md` 里 MiniOneRec 的 `sasrec.py` 那几行改用这台机器（M4 Max）的 `make paper-sasrec`：HR@10 0.1155 / NDCG@10 0.0867（最好的验证 epoch 157，两次重跑完全相同）；2026-11-06 那条记的 0.1231 / 0.0917 （epoch 229）是 M4 Pro 上跑的（用户定） | 报告都由生成器写、重跑一致（§24.5 阶段 6），保留手工恢复的旧数字就做不到；两台机器都用 `ml/uv.lock` 的 torch 2.15.0，各自重跑都确定，差别很可能来自默认线程数（两台 12 / 14 核；CPU 训练只在线程数相同时逐位相同），没有单独验证；和论文 0.1120 / 0.0858 的差从 +0.0111 / +0.0059 变成 +0.0035 / +0.0009，"切分和指标复现了论文的基线"这个结论不变 |
 
 **待定（当前默认）**
 
@@ -1028,7 +1030,7 @@ recloop/
 
 ## 20. 下一步
 
-M0–M7 都已完成，结果见 README 和 `docs/results/`。M8（深度多目标排序，§24）在做，按 §24.5 的阶段推进。留到 v1 之后的事在 §19 里注明了。
+M0–M8 都已完成，结果见 README 和 `docs/results/`（M8 的技术报告是 `deep_ranker_report.md`，§24.7）。留到 v1 之后的事在 §19 里注明了。
 
 ## 21. 用现成的 vs 自己写
 
@@ -1218,7 +1220,7 @@ M0–M7 都已完成，结果见 README 和 `docs/results/`。M8（深度多目�
 ### 24.3 在哪训练
 
 - 1K 版在 Mac 上用 MPS 训。
-- 27K 的 embedding 放不进一张 16 GB 的 T4：3,204 万 × 64 维 fp32 约 8.2 GB，加上 Adam 的两份状态约 25 GB。DDP 每张卡放一份完整模型，两张卡也不省显存。所以先截断词表（按出现次数，冷门视频并进少数几个桶）或者哈希，再在两张 T4 上用 DDP 做数据并行，记加速比。
+- 27K 的 embedding 放不进一张 16 GB 的 T4：3,204 万 × 64 维 fp32 约 8.2 GB，加上 Adam 的两份状态约 25 GB。DDP 每张卡放一份完整模型，两张卡也不省显存。所以先截断词表：验证期之前标准曝光不少于 100 次的 449,293 个视频各有 embedding，其余共用一个下标（§19 2026-12-11），整个模型 1,655 万个参数，一张卡放得下；再在两张 T4 上用 DDP 做数据并行，记加速比。
 - 27K 的样本由 Spark 作业生成：和样本拼接（§7.5）用同一个镜像，资源（CPU、内存、shuffle 分区、临时目录）做成参数。
 - 训练用训练机器自带的 torch；ONNX 在本地用 `ml/uv.lock` 锁定的 torch 导出，和现有 bundle 一样逐行核对。
 
@@ -1245,6 +1247,20 @@ M0–M7 都已完成，结果见 README 和 `docs/results/`。M8（深度多目�
 
 - FSDP、TorchRec 的 embedding 分片：DDP 只解决数据并行，词表压到单卡放得下就不需要分片。
 - KuaiRand 上训的模型不接进商店（§24.2）。
+
+### 24.7 结果
+
+数字都来自生成的报告，汇总在 `docs/results/deep_ranker_report.md`（`make deep-ranker-report`）。区间是按用户的 bootstrap，模型之间是配对差值。
+
+- **KuaiRand-1K 消融**（`deep_ranker_ablation.md`）：测试集上 12 个（目标 × 指标）里，MLP 加 DCN-v2 好 8 个、差 0 个；再加 target attention 好 0 个、差 5 个；再加 MMoE 好 1 个、差 2 个。完整网络对 LightGBM 好 0 个、差 10 个：1,000 个用户的数据上 LightGBM 领先。随机测试集只有 12,399 行，大多数差值的区间含 0。
+- **跷跷板**（1K）：等权 MMoE 对单任务网络，点击、长播的 AUC 各低约 0.001（区间刚好不含 0），点赞没有差别；点赞权重调到 5，点赞 GAUC +0.0105 [+0.0003, +0.0211]；点击权重调到 5，长播和点赞的 GAUC 分别 −0.0036 和 −0.0208。多任务没有带来普遍的增益，调一个目标的权重会压低别的目标。
+- **校准**：Platt scaling 在验证期上拟合，把 27K 测试集的 ECE 从 0.0184 / 0.0193 / 0.0019 降到 0.0144 / 0.0124 / 0.0006（点击 / 长播 / 点赞）。随机曝光的正例率低得多（27K 点击 18.2%，标准曝光 37.7%），在标准曝光上拟的 Platt 没用（点击 0.2997 → 0.3001），在随机验证集上拟的才行（→ 0.0042）。
+- **KuaiRand-27K**（`deep_ranker_scale.md`）：MMoE 用全部 1.30 亿训练曝光，在两张 T4 上训 52 分钟；LightGBM 用十分之一训练行。测试集上 MMoE 三个目标的 NDCG@10 都更好（+0.0050 到 +0.0097），点赞的 AUC、GAUC 也更好；点击、长播的 AUC、GAUC、log loss 更差（AUC 低约 0.003）。随机测试集上 12 个里 9 个更好（点击、长播的 AUC、GAUC、NDCG@10，长播的 log loss，点赞的 AUC、NDCG@10），其余 3 个没有差别。一个种子；1K 上三个种子之间的差和其中几个差值一样大。
+- **双卡**：训练用的全局 batch 4,096 上，两张 T4 是一张的 1.07 倍（每卡 2,048 / 4,096 行时 1.23 / 1.54 倍）。T4 之间没有 NVLink，每步 all-reduce 66 MB 梯度约占一步 44 ms 里的 16 ms。
+- **ONNX**：27K 的网络导出后和 PyTorch 最多差 4.1e-05；CPU 上 300 行一次 2.81 ms（P99 2.92，两线程），3.60 ms（一线程）。
+- **Office Products**（`offline.md`）：Deep − LambdaRank NDCG@10 +0.0036 [+0.0006, +0.0063]，HR@10 +0.0021 [−0.0032, +0.0074]；目标和最后一个历史商品同一天评论的样本上 +0.0052 [+0.0009, +0.0093]，更晚的 +0.0019 [−0.0012, +0.0052]。
+- **上线**（模拟流量）：5% 灰度 10 分钟通过护栏后全量；坏版本 5 分钟后回滚，两次切换后的第一个页面分别在 0.054 s 和 0.025 s 后到，112,136 次页面浏览没有失败（`release_deep.md`）。A/A 和 SRM 通过，主页 CTR deep − LightGBM −0.0003 [−0.0009, +0.0002]；赞助位 CTR +28.6%，但 A/A 里同一批用户已经 +15.3%（`ab_deep.md`）。同一台机器同一个计划，带深度模型时满足 SLO 的最大速率从 800/s 降到 600/s，100–600/s 的 P99 高 2.5–3.2 ms，600/s 时模型服务的 CPU 从 13% 到 25%（`latency_deep.md`，机器忙，标为初步）。
+- **结论**：深度网络的优势要靠数据量：1K 上比不过 LightGBM，27K 上排序（NDCG@10）和随机曝光上的指标领先，但测试集的点击、长播 AUC 和 log loss 还落后十分之一数据的 LightGBM。商店那一版离线 NDCG@10 小幅领先，模拟 A/B 看不出 CTR 差别（模拟器按文本相似度点击），代价是请求路径上的延迟和模型服务的 CPU。
 
 ## 参考
 

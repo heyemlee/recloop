@@ -37,8 +37,9 @@ write-ups in `docs/results/`.
   `artifacts/deep_ranker/baselines/`; `make kuairand-deep` writes `deep_ranker_ablation.md`, `make
   kuairand-deep-report` re-renders it from `artifacts/deep_ranker/deep/`; `make kuairand-scale`
   writes `deep_ranker_scale.md`, `make kuairand-latency` adds its inference-latency section, `make
-  kuairand-scale-report` re-renders it from `artifacts/deep_ranker/scale/`); change the
-  generator, not the file. The committed `offline.md` is `make setup`, then `make paper-sasrec`,
+  kuairand-scale-report` re-renders it from `artifacts/deep_ranker/scale/`; `make deep-ranker-report`
+  writes `deep_ranker_report.md`, M8's technical report, from those, `artifacts/eval/offline.json` and
+  stage 5's runs); change the generator, not the file. The committed `offline.md` is `make setup`, then `make paper-sasrec`,
   then `make eval` (`make setup` includes `make train-ranker` and `make train-deep`). `make eval`
   re-runs give the same bytes; `make train` runs on the CPU with fixed seeds, and two runs with the
   same worker / thread counts gave identical weights; `make train-ranker` (one thread) gives the
@@ -125,7 +126,7 @@ ml/                         Python 3.12 uv project (own .venv); run modules from
   ann/                      ANN benchmark (FAISS Flat / IVF / HNSW / IVF-PQ) and index updates
   experiment/               bucketing (Python twin of serving/internal/experiment)
   nearline/                 keys, worker: the nearline generation worker (M7, Redis side)
-  deep_ranker/              (M8, in progress) the deep multi-task ranker: kuairand (the dataset's
+  deep_ranker/              (M8) the deep multi-task ranker: kuairand (the dataset's
                             pins, files, columns, labels), download (`make kuairand`), synthetic
                             (a small KuaiRand-shaped dataset for tests and local runs),
                             prepare (CSV -> Parquet + checks), split (the time split),
@@ -138,7 +139,9 @@ ml/                         Python 3.12 uv project (own .venv); run modules from
                             stage 4: spark_job / spark_samples (prepare and stage 2's frames in
                             Spark, for 27K), pack (the trainer's arrays + zip), ddp_train (the
                             two-GPU trainer: torch + numpy only), kaggle (its notebook), reference
-                            (LightGBM on a tenth of train), scale (the results, ONNX)
+                            (LightGBM on a tenth of train), scale (the results, ONNX),
+                            latency (its ONNX model on the CPU); stage 6: report (the
+                            technical report, `make deep-ranker-report`)
   tests/
 minionerec/                 Python 3.12 uv project (own .venv, Apple Silicon only): MiniOneRec's
                             evaluate.py + evaluate.py.patch on MPS (upstream, generate, cost);
@@ -221,6 +224,8 @@ make kuairand-scale    # the downloaded Kaggle run vs the reference, ONNX checke
 make kuairand-latency  # its ONNX model on the CPU, 1-1,000 rows a call, 1 and 2 threads (quiet
                        # machine: no Docker container; KUAIRAND_LATENCY_FLAGS=--containers-ok: the
                        # load only, containers recorded) -> deep_ranker_scale.md's latency section
+make deep-ranker-report  # M8's technical report from every stage's results (1K, 27K, offline.json, the
+                         # store's runs) -> docs/results/deep_ranker_report.md
 make ingest        # migrations + items (text_emb, simulated stock) / users into PostgreSQL
 make train         # SASRec grid on train/valid (CPU, ~11 min) -> artifacts/models/sasrec
 make paper-sasrec  # re-run MiniOneRec's sasrec.py on the split (~18 min; make eval picks it up)
@@ -831,7 +836,7 @@ interpreter at exit: `ORT_DISABLE_TELEMETRY=1` (Makefile, model-server image, `m
   SAMPLES_FLAGS="--complete-through <traffic end + 30 min>"`, `make nearline-report`, `make
   minionerec`.
 
-## Deep multi-task ranker (M8, in progress)
+## Deep multi-task ranker (M8)
 
 - `ml/deep_ranker/` (design §24; its phases and their completion criteria: §24.5): PyTorch
   DCN-v2 + target attention + MMoE predicting click, long view and like per candidate, each
@@ -1028,3 +1033,14 @@ interpreter at exit: `ORT_DISABLE_TELEMETRY=1` (Makefile, model-server image, `m
   not cached); below that P99 is 2.5-3.2 ms higher and the model server's CPU about doubles. The
   KuaiRand ranker's ONNX model scores 300 rows a call in 2.8 ms (P99 2.9) on 2 threads, 3.6 ms
   (P99 4.0) on 1.
+- Stage 6 (design §24.7, §19 2026-12-12): `ml/deep_ranker/report.py` (`make deep-ranker-report`) writes
+  `deep_ranker_report.md` from the files the stages wrote: 1K's baselines and ablation, 27K's
+  eval.json and latency.json, `artifacts/eval/offline.json`, `artifacts/release/deep/drill.json`,
+  `artifacts/ab/deep/report.json` and both ladders (the SLO rate is `loadtest.report.slo_capacity`,
+  as in latency_deep.md). It computes nothing new, and its sentences follow the intervals (a lead
+  is claimed only when the paired intervals point one way and none the other); a missing file
+  stops it. Tests: `test_deep_ranker_report.py`. README's highlight gives both datasets'
+  conclusions; the architecture diagram's Rank rows and docs/architecture.md §13 show the deep
+  ranker. Every M8 report re-renders to the same bytes, and so does offline.md: its MiniOneRec
+  sasrec.py rows are now this machine's `make paper-sasrec` (HR@10 0.1155, NDCG@10 0.0867, best epoch
+  157, two runs identical; the M4 Pro gave 0.1231 / 0.0917 with the same torch, §19 2026-12-12).

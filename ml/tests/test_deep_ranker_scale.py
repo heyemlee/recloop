@@ -47,7 +47,9 @@ def test_scale_evaluates_the_downloaded_run_and_its_onnx(tmp_path, monkeypatch):
     # The latency run on the same ONNX model: every (threads, rows) timed, then a report section.
     for k, v in {"BATCHES": (1, 3), "THREADS": (1, 2), "RUNS": 3, "WARMUP": 1}.items():
         monkeypatch.setattr(latency, k, v)
-    lat = latency.run("1K", tmp_path / "pack", tmp_path / "scale", quiet=False)
+    lat = latency.run(
+        "1K", tmp_path / "pack", tmp_path / "scale", quiet=False, report_path=tmp_path / "r.md"
+    )
     assert [(r["threads"], r["batch"]) for r in lat["rows"]] == [(t, b) for t in latency.THREADS for b in latency.BATCHES]  # fmt: skip
     assert all(0 < r["p50_ms"] <= r["p99_ms"] for r in lat["rows"])
     scale.write_report(tmp_path / "scale", tmp_path / "r.md")

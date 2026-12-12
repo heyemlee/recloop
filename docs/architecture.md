@@ -12,7 +12,7 @@ with their alternatives in [`docs/adr/`](adr/), and the commands in the [README]
 |---|---|---|
 | web (`web/`) | Next.js, shadcn/ui | the store with a debug panel, the advertiser console, an internal admin page, the chat page |
 | api (`serving/cmd/api`) | Go | recommendations, event ingestion, advertisers and campaigns, the sponsored-item endpoint for the assistant, admin endpoints for experiments and releases |
-| model server (`model_server/`) | Python, gRPC | `Retrieve`: the SASRec user vector (ONNX Runtime) and FAISS search; `Rank`: ranking features, LightGBM scores and the pCTR of ad candidates; several model versions loaded at once |
+| model server (`model_server/`) | Python, gRPC | `Retrieve`: the SASRec user vector (ONNX Runtime) and FAISS search; `Rank`: ranking features, the LightGBM and deep ranker scores and the pCTR of ad candidates; several model versions loaded at once |
 | aggregator (`serving/cmd/aggregator`) | Go | events from Redpanda into the user state in Redis (history, purchases, items seen, frequency caps, item click counts) |
 | log-sink (`deploy/connect/`) | Redpanda Connect | events from Redpanda into PostgreSQL (`events_raw`); a trigger turns purchases into orders |
 | billing (`serving/cmd/billing`) | Go | sponsored clicks into the charge ledger and the spend counters; reconciliation every minute |
@@ -43,8 +43,8 @@ test split, after fitting on train rows and tuning on validation rows. Metrics a
 3, 5 and 10, with 95 % intervals from a user-level bootstrap, and every model is also reported on
 two segments: targets reviewed on the same day as the last history item, and later ones. The
 models: popularity, item-based CF, SASRec (adapted from SASRec.pytorch), the api's weighted
-reciprocal rank fusion (RRF) of the three, and a LightGBM LambdaRank ranker over the fused
-candidates ([offline.md](results/offline.md)).
+reciprocal rank fusion (RRF) of the three, and two rankers over the fused candidates: LightGBM
+LambdaRank and a deep ranker (section 13) ([offline.md](results/offline.md)).
 
 ## 3. A recommendation request
 
@@ -59,9 +59,9 @@ candidates ([offline.md](results/offline.md)).
    that fails or times out is left out and the others are merged.
 4. **Fusion**: weighted RRF (k = 60) over the sources, 300 candidates.
 5. **Ranking**: `Rank` on the model server computes 10 features per candidate (each source's rank
-   and score, popularity, price bucket, category overlap with the history, ...) and the LightGBM
-   score. The rank-layer experiment decides whether the list is ordered by that score or keeps
-   RRF's order; the features are logged either way.
+   and score, popularity, price bucket, category overlap with the history, ...), the LightGBM
+   score and the deep ranker's. The rank-layer experiment decides which score orders the list, or
+   whether it keeps RRF's order; the features and both scores are logged either way.
 6. **Filters**: purchased items, items seen today, sold-out items and the current item go; at
    most 2 items of one brand in the top 10; popular items backfill a short list.
 7. **Sponsored slots** at positions 3 and 9 (section 7).
@@ -239,7 +239,33 @@ result. Offline the fourth source raises the fused list's NDCG@10 by +0.0174 [+0
 +0.0209]. In a 60-minute simulated A/B a result was written 31 s (P50) after a change and the
 feed's latency did not move ([nearline.md](results/nearline.md)).
 
-## 13. Not in v1
+## 13. A deep multi-task ranker
+
+The deep ranker (DCN-v2 cross layers, target attention over the user's recent items, a
+multi-gate mixture of experts for several objectives) needs data the store does not have: Office
+Products has reviews, not exposures with several outcomes. So it is built twice
+([deep_ranker_report.md](results/deep_ranker_report.md)):
+
+- **On KuaiRand**, a public short-video log whose every row is an exposure labelled with a click,
+  a long view and a like, with a set of random exposures free of the recommender's bias. On its
+  1,000-user version, adding one block at a time, LightGBM stays ahead of every network on the
+  test set ([deep_ranker_ablation.md](results/deep_ranker_ablation.md)). The 27,285-user version
+  (130 M training exposures) is processed with Spark on the Mac and trained with PyTorch DDP on
+  two cloud T4 GPUs: there the network leads LightGBM, fitted on a tenth of the rows, on NDCG@10
+  for every label and on the random exposures' AUC, and trails it on the test set's click and
+  long-view AUC ([deep_ranker_scale.md](results/deep_ranker_scale.md)). Platt scaling calibrates
+  it; on the random exposures only a fit on random exposures does. It stays offline (its videos
+  are not the store's items); exported to ONNX it scores 300 candidates in 2.8 ms on two CPU
+  threads.
+- **In the store**, a single-task version re-ranks LambdaRank's 300 candidates from the same 10
+  features plus the item's SASRec embedding and attention over the history: NDCG@10 +0.0036
+  [+0.0006, +0.0063] over LambdaRank offline. The bundle carries both rankers and the rank-layer
+  experiment picks one. It went through the release drill
+  ([release_deep.md](results/release_deep.md)) and a simulated A/B test without a CTR difference
+  ([ab_deep.md](results/ab_deep.md)); with it the feed's SLO holds up to 600 requests/s instead
+  of 800 ([latency_deep.md](results/latency_deep.md)).
+
+## 14. Not in v1
 
 - Real accounts, payment and shipping.
 - Search ranking beyond what the assistant needs.

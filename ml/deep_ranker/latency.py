@@ -82,6 +82,7 @@ def run(
     out_root: Path = sc.OUT,
     quiet: bool = True,
     containers_ok: bool = False,
+    report_path: Path = sc.REPORT,
 ) -> dict:
     out = out_root / version
     onnx = out / "ranker.onnx"
@@ -110,7 +111,7 @@ def run(
     (out / "latency.json").write_text(json.dumps(res, indent=2) + "\n")
     for r in rows:
         print(f"latency   {r['threads']} thread(s), {r['batch']:>5,} rows: P50 {r['p50_ms']:.2f} ms, P99 {r['p99_ms']:.2f} ms")  # fmt: skip
-    sc.write_report(out_root)
+    sc.write_report(out_root, report_path)
     return res
 
 

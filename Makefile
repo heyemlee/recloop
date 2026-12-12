@@ -204,6 +204,10 @@ kuairand-scale-report: ## Re-render docs/results/deep_ranker_scale.md from artif
 kuairand-latency: ## The KuaiRand ranker's ONNX inference latency on the CPU (quiet machine: no containers) -> deep_ranker_scale.md (KUAIRAND=27K; needs kuairand-scale)
 	$(PY) -m ml.deep_ranker.latency --version $(KUAIRAND) $(KUAIRAND_LATENCY_FLAGS)
 
+# Stage 6: M8's technical report from every stage's results (1K, 27K, offline.md, the store's runs)
+deep-ranker-report: ## M8's technical report, the ablation summary and both datasets' results -> docs/results/deep_ranker_report.md
+	$(PY) -m ml.deep_ranker.report
+
 ingest: migrate ## Load items (with text embeddings and simulated stock) and users into PostgreSQL
 	$(PY) -m ml.data.ingest
 

@@ -915,6 +915,12 @@ def ladder_of(data: dict) -> dict[int, dict]:
     return {rs[0]["rate"]: summarize(rs) for rs in g.values()}
 
 
+def slo_capacity(lad: dict[int, dict]) -> int | None:
+    """The largest rate whose runs all met the SLO, every lower rate meeting it too."""
+    fail = min((r for r, s in lad.items() if not meets_slo(s)), default=None)
+    return max((r for r in lad if fail is None or r < fail), default=None)
+
+
 def render_compare(old: dict, new: dict) -> str:
     """Two ladders on one machine (`make load-ladder` twice): a bundle without the deep ranker (A)
     and one with it (B), M8 stage 5 (design §24.4: the same load test)."""
@@ -970,11 +976,7 @@ def render_compare(old: dict, new: dict) -> str:
             cell(x, cpu), cell(y, cpu),
         ]) + " |")  # fmt: skip
 
-    def best(lad: dict) -> int | None:
-        fail = min((r for r, s in lad.items() if not meets_slo(s)), default=None)
-        return max((r for r in lad if fail is None or r < fail), default=None)
-
-    sa, sb = best(a), best(b)
+    sa, sb = slo_capacity(a), slo_capacity(b)
     out += [
         "",
         f"The largest offered load at which every run met the SLO (P99 ≤ {SLO_P99_MS:.0f} ms, ≤ {SLO_DEGRADED:.0%} "
