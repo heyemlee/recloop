@@ -94,16 +94,19 @@ TOOL_PKGS := github.com/bufbuild/buf/cmd/buf google.golang.org/protobuf/cmd/prot
 	fmt sim-world sim srm drill load load-smoke latency-report billing overdelivery billing-drill \
 	billing-report minionerec-gen minionerec-cost minionerec minionerec-replay gen-worker gen-ab \
 	nearline-report agent-cases agent-eval agent-eval-llm agent-review agent-agreement \
-	agent-eval-llm-smoke serve-agent agent-latency train-ranker spark-image samples test-samples \
+	agent-eval-llm-smoke serve-agent agent-latency train-ranker train-deep spark-image samples test-samples \
 	train-pctr pctr-report collect release-drill release-report ab ab-report clean-processed \
 	clean-artifacts kind-tools kind-up kind-images kind-data deploy kind-status deploy-runs \
-	deploy-rollout deploy-hpa deploy-keda deploy-drill deploy-report deploy-smoke kind-down lint-deploy
+	deploy-rollout deploy-hpa deploy-keda deploy-drill deploy-report deploy-smoke kind-down lint-deploy \
+	kuairand kuairand-prepare kuairand-split kuairand-baselines kuairand-report kuairand-deep \
+	kuairand-deep-report kuairand-spark kuairand-samples test-kuairand-spark kuairand-pack \
+	kuairand-kaggle kuairand-reference kuairand-scale kuairand-scale-report kuairand-latency
 
 help: ## List targets
 	@grep -hE '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) \
 		| awk 'BEGIN {FS = ":.*## "} {printf "  %-18s %s\n", $$1, $$2}'
 
-setup: up data ingest train train-ranker eval bundle seed web-install ## Everything from a clean checkout to a runnable demo
+setup: up data ingest train train-ranker train-deep eval bundle seed web-install ## Everything from a clean checkout to a runnable demo
 	@echo "ready: run make serve-model, make serve-api and make serve-web (three terminals)"
 
 # The Go services as linux binaries for the containers (aggregator, billing; api in the bench
@@ -148,6 +151,63 @@ data: ## Download + verify inputs, re-run MiniOneRec preprocessing, export catal
 data-weights: ## Also download the 3.56 GB MiniOneRec checkpoint weights (first needed in M7)
 	$(PY) -m ml.data.download --with-weights
 
+# The deep multi-task ranker's dataset (ml/deep_ranker): KuaiRand from Zenodo, checked against
+# the record's MD5 and the README. KUAIRAND_FLAGS: --check, --delete-archive, --download-only;
+# RECLOOP_KUAIRAND_DIR puts the data on another disk.
+KUAIRAND ?= 1K
+kuairand: ## Download, verify, unpack and check KuaiRand (KUAIRAND=1K: 1.1 -> 4.3 GB; Pure: 0.05 -> 0.2 GB; 27K: 9.9 -> 46 GB)
+	$(PY) -m ml.deep_ranker.download --version $(KUAIRAND) $(KUAIRAND_FLAGS)
+
+# CSV -> Parquet with the checks (prepare.json), then the time split (split.json), under
+# data/processed/kuairand/KuaiRand-<version>/. For 1K and Pure (27K: the Spark job).
+# SPLIT_FLAGS: --train-from / --valid-from / --test-from YYYYMMDD.
+kuairand-prepare: ## KuaiRand CSV -> Parquet + checks, then the time split (KUAIRAND=1K | Pure)
+	$(PY) -m ml.deep_ranker.prepare --version $(KUAIRAND)
+	$(PY) -m ml.deep_ranker.split --version $(KUAIRAND) $(SPLIT_FLAGS)
+
+kuairand-split: ## The time split of a prepared KuaiRand version again (SPLIT_FLAGS) -> split.json
+	$(PY) -m ml.deep_ranker.split --version $(KUAIRAND) $(SPLIT_FLAGS)
+
+# Stage 2 (design §24.5): per label, the historical rate, logistic regression and LightGBM, fit
+# on train, tuned on valid, scored on test and random_test with user-bootstrap intervals ->
+# artifacts/deep_ranker/baselines/<version>/ (eval.json, predictions.parquet) and the report.
+kuairand-baselines: ## Baselines per label -> docs/results/deep_ranker.md (KUAIRAND=1K: ~10 min, 12 GB peak; needs kuairand-prepare)
+	$(PY) -m ml.deep_ranker.baselines --version $(KUAIRAND)
+
+kuairand-report: ## Re-render docs/results/deep_ranker.md from artifacts/deep_ranker/baselines/
+	$(PY) -m ml.deep_ranker.baselines --report
+
+# Stage 3: the deep ranker block by block (MLP -> DCN-v2 -> target attention -> MMoE), the
+# single-task models and task weights (the seesaw), Platt scaling; every configuration with 3
+# seeds, scored next to stage 2's LightGBM on the same rows -> artifacts/deep_ranker/deep/<version>/.
+kuairand-deep: ## Deep ranker ablation, seesaw, calibration -> docs/results/deep_ranker_ablation.md (KUAIRAND=1K on MPS: ~1 h, 8 GB; needs kuairand-baselines)
+	$(PY) -m ml.deep_ranker.train --version $(KUAIRAND)
+
+kuairand-deep-report: ## Re-render docs/results/deep_ranker_ablation.md from artifacts/deep_ranker/deep/
+	$(PY) -m ml.deep_ranker.train --report
+
+kuairand-pack: ## The two-GPU machine's arrays + their zip -> artifacts/deep_ranker/pack/<version>[.zip] (KUAIRAND=27K: ~8 min, 28 GB + 4.4 GB; needs kuairand-samples)
+	$(PY) -m ml.deep_ranker.pack --version $(KUAIRAND) --zip
+
+kuairand-kaggle: ## The Kaggle notebook: ddp_train + model.py + train.py's settings -> artifacts/deep_ranker/kaggle/kuairand_<version>.ipynb
+	$(PY) -m ml.deep_ranker.kaggle --version $(KUAIRAND)
+
+kuairand-reference: ## Stage 2's LightGBM on a fixed 10% of train -> artifacts/deep_ranker/reference/<version> (KUAIRAND=27K: one thread, ~12 GB; needs kuairand-samples)
+	$(PY) -m ml.deep_ranker.reference --version $(KUAIRAND)
+
+kuairand-scale: ## Kaggle's run (artifacts/deep_ranker/kaggle/<version>/) vs the reference, ONNX checked row by row -> docs/results/deep_ranker_scale.md (KUAIRAND=27K; needs kuairand-pack, kuairand-reference)
+	$(PY) -m ml.deep_ranker.scale --version $(KUAIRAND)
+
+kuairand-scale-report: ## Re-render docs/results/deep_ranker_scale.md from artifacts/deep_ranker/scale/
+	$(PY) -m ml.deep_ranker.scale --report
+
+kuairand-latency: ## The KuaiRand ranker's ONNX inference latency on the CPU (quiet machine: no containers) -> deep_ranker_scale.md (KUAIRAND=27K; needs kuairand-scale)
+	$(PY) -m ml.deep_ranker.latency --version $(KUAIRAND) $(KUAIRAND_LATENCY_FLAGS)
+
+# Stage 6: M8's technical report from every stage's results (1K, 27K, offline.md, the store's runs)
+deep-ranker-report: ## M8's technical report, the ablation summary and both datasets' results -> docs/results/deep_ranker_report.md
+	$(PY) -m ml.deep_ranker.report
+
 ingest: migrate ## Load items (with text embeddings and simulated stock) and users into PostgreSQL
 	$(PY) -m ml.data.ingest
 
@@ -160,7 +220,10 @@ paper-sasrec: ## Re-run MiniOneRec's own SASRec script on the split (~18 min; ma
 train-ranker: ## LightGBM LambdaRank on the validation split -> artifacts/models/ranker (~7 min; needs make train)
 	$(PY) -m ml.models.train_ranker
 
-eval: ## Offline evaluation of Pop / ItemCF / SASRec / RRF / LambdaRank -> docs/results/offline.md (no database)
+train-deep: ## The deep ranker (DCN-v2 + attention, M8) on the validation split -> artifacts/models/deep (CPU; needs make train)
+	$(PY) -m ml.models.train_deep
+
+eval: ## Offline evaluation of Pop / ItemCF / SASRec / RRF / LambdaRank / Deep -> docs/results/offline.md (no database)
 	$(PY) -m ml.eval.run
 
 ann: ## ANN benchmark + index updates -> docs/results/ann.md (~25 min; run on an idle machine)
@@ -287,6 +350,13 @@ load: bench-up k6 sim-world build-aggregator ## Latency experiments (bench profi
 	$(PY) -m loadtest.run --plan full $(LOAD_FLAGS)
 	$(PY) -m loadtest.report
 
+LADDER_OUT ?= artifacts/latency/ladder.json
+load-ladder: bench-up k6 sim-world build-aggregator ## Only make load's ladder, on the bundle the bench api serves -> LADDER_OUT (M8: artifacts/latency/deep/old.json, new.json)
+	$(PY) -m loadtest.run --plan full --only ladder --out $(LADDER_OUT)
+
+load-deep-report: ## docs/results/latency_deep.md: the ladder without (artifacts/latency/deep/old.json) and with the deep ranker (new.json)
+	$(PY) -m loadtest.report --compare artifacts/latency/deep/old.json artifacts/latency/deep/new.json --out docs/results/latency_deep.md
+
 load-smoke: bench-up k6 sim-world build-aggregator ## Short make load (1 repeat, 15 s runs) -> artifacts/latency/smoke.md
 	$(PY) -m loadtest.run --plan smoke --out artifacts/latency/smoke.json $(LOAD_FLAGS)
 	$(PY) -m loadtest.report --results artifacts/latency/smoke.json --out artifacts/latency/smoke.md
@@ -322,8 +392,16 @@ SPARK_IMAGE ?= recloop/spark:dev
 # It runs as the host user, so its outputs are the user's: Hadoop's login needs a name for that
 # uid, given by a one-line passwd file mounted read-only.
 SPARK_PASSWD := $(CURDIR)/.cache/spark-passwd
-SPARK_RUN = docker run --rm --network none --hostname localhost --cpus 2 --memory 4g \
-	--user $$(id -u):$$(id -g) -v "$(SPARK_PASSWD)":/etc/passwd:ro -v "$(CURDIR)":/repo $(SPARK_IMAGE)
+# Its resources: CPUs and memory (GB) of the container; the KuaiRand job (M8) also takes the
+# shuffle partitions and a host directory for shuffle, spill and its copy of the logs.
+SPARK_CPUS ?= 2
+SPARK_MEMORY ?= 4
+SPARK_PARTITIONS ?= 64
+SPARK_TMP ?= $(CURDIR)/.cache/spark-tmp
+SPARK_DOCKER = docker run --rm --network none --hostname localhost --cpus $(SPARK_CPUS) \
+	--memory $(SPARK_MEMORY)g --user $$(id -u):$$(id -g) -v "$(SPARK_PASSWD)":/etc/passwd:ro \
+	-v "$(CURDIR)":/repo
+SPARK_RUN = $(SPARK_DOCKER) $(SPARK_IMAGE)
 DAY ?= $(shell date -u +%F)
 spark-image: ## Image of the training-sample job: PySpark 4.2 (local mode) on a Temurin 21 JRE
 	docker build -q -t $(SPARK_IMAGE) -f deploy/spark.Dockerfile deploy/spark
@@ -335,6 +413,26 @@ samples: spark-image ## Training samples of DAY (UTC, default today): export eve
 
 test-samples: spark-image ## The sample job's tests, in its container (2 CPUs)
 	$(SPARK_RUN) -m pytest -q -p no:cacheprovider ml/tests/test_samples.py
+
+# KuaiRand through Spark (M8, design §24.3): what kuairand-prepare writes, for a version too big
+# for it (27K), in the sample job's image; then the time split. 27K ran with SPARK_CPUS=8
+# SPARK_MEMORY=5 SPARK_PARTITIONS=512 (that much memory free in Docker's VM): 16 min, samples 19 min.
+kuairand-spark: spark-image ## KuaiRand CSV -> Parquet + checks through Spark, then the split (KUAIRAND=27K; SPARK_CPUS, SPARK_MEMORY, SPARK_PARTITIONS, SPARK_TMP)
+	@mkdir -p "$(SPARK_TMP)"
+	$(SPARK_DOCKER) -v "$(SPARK_TMP)":/spark-tmp $(SPARK_IMAGE) -m ml.deep_ranker.spark_job \
+		--version $(KUAIRAND) --cpus $(SPARK_CPUS) --memory-gb $(SPARK_MEMORY) \
+		--partitions $(SPARK_PARTITIONS) --tmp /spark-tmp
+	$(PY) -m ml.deep_ranker.split --version $(KUAIRAND) $(SPLIT_FLAGS)
+
+# Stage 2's feature frames of every set the deep ranker reads, through Spark (27K's samples).
+kuairand-samples: spark-image ## Feature frames of every set through Spark -> .../samples (KUAIRAND=27K, SPARK_*; needs kuairand-spark)
+	@mkdir -p "$(SPARK_TMP)"
+	$(SPARK_DOCKER) -v "$(SPARK_TMP)":/spark-tmp $(SPARK_IMAGE) -m ml.deep_ranker.spark_samples \
+		--version $(KUAIRAND) --cpus $(SPARK_CPUS) --memory-gb $(SPARK_MEMORY) \
+		--partitions $(SPARK_PARTITIONS) --tmp /spark-tmp
+
+test-kuairand-spark: spark-image ## KuaiRand's Spark jobs against kuairand-prepare and features.py on synthetic data, in their container
+	$(SPARK_RUN) -m pytest -q -p no:cacheprovider ml/tests/test_kuairand_spark.py
 
 train-pctr: ## Logistic-regression pCTR on the samples (artifacts/samples/train), with and without the item CTR columns -> artifacts/models/pctr (PCTR_FLAGS: --days, --since, --label)
 	$(PY) -m ml.models.pctr $(PCTR_FLAGS)
@@ -349,18 +447,20 @@ collect: sim-world build-aggregator ## Traffic for the training samples: standin
 	$(PY) -m sim.run --sessions 10000000 --max-seconds $(COLLECT_SECONDS) --concurrency 16 --think-ms 50,300 \
 		--out artifacts/sim/collect
 
-release-drill: sim-world ## Canary -> full rollout of NEW, then BAD rolled back, under traffic (~35 min) -> docs/results/release.md
-	$(PY) -m sim.release_drill --new $(NEW) --bad $(BAD) $(DRILL_FLAGS)
-	$(PY) -m analysis.release_report
+RELEASE_NAME ?=
+release-drill: sim-world ## Canary -> full rollout of NEW, then BAD rolled back, under traffic (~35 min) -> docs/results/release.md (RELEASE_NAME=deep: release_deep.md)
+	$(PY) -m sim.release_drill --new $(NEW) --bad $(BAD) --out artifacts/release$(if $(RELEASE_NAME),/$(RELEASE_NAME)) $(DRILL_FLAGS)
+	$(PY) -m analysis.release_report $(if $(RELEASE_NAME),--name $(RELEASE_NAME))
 
-release-report: ## Re-render docs/results/release.md from artifacts/release/drill.json
-	$(PY) -m analysis.release_report
+release-report: ## Re-render docs/results/release.md (RELEASE_NAME=deep: release_deep.md) from artifacts/release/[deep/]drill.json
+	$(PY) -m analysis.release_report $(if $(RELEASE_NAME),--name $(RELEASE_NAME))
 
-ab: sim-world build-aggregator ## A/A, then the A/B of the ranker (RRF vs LightGBM) on simulated traffic (2 x 20 min); then make samples, ab-report
-	$(PY) -m sim.ab $(AB_FLAGS)
+AB_TEST ?= lightgbm
+ab: sim-world build-aggregator ## A/A, then the A/B of the ranker (AB_TEST=lightgbm: RRF vs LightGBM; deep: LightGBM vs the deep ranker) on simulated traffic (2 x 20 min); then make samples, ab-report
+	$(PY) -m sim.ab --test $(AB_TEST) $(AB_FLAGS)
 
-ab-report: ## docs/results/ab.md from artifacts/ab/run.json and the sample job's impressions
-	$(PY) -m analysis.ab_report
+ab-report: ## docs/results/ab.md (AB_TEST=deep: ab_deep.md) from artifacts/ab/[deep/]run.json and the sample job's impressions
+	$(PY) -m analysis.ab_report --test $(AB_TEST)
 
 # ---------------------------------------------------------------- M5: local Kubernetes (kind)
 

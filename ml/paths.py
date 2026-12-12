@@ -1,5 +1,6 @@
 """Repository paths shared by the ml/ modules. Everything is relative to the repo root."""
 
+import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -48,3 +49,9 @@ SAMPLES_PARQUET = PROCESSED / "samples.parquet"
 TEXT_EMB_NPY = PROCESSED / "text_emb.npy"  # (3459, 384) float32, row i = item_id i
 TEXT_EMB_JSON = PROCESSED / "text_emb.json"  # model, revision, text recipe, checksum
 VERIFY_JSON = PROCESSED / "verify.json"
+
+# KuaiRand (ml/deep_ranker): the archives and their unpacked directories. RECLOOP_KUAIRAND_DIR
+# moves them to another disk (KuaiRand-27K takes about 56 GB while it unpacks).
+KUAIRAND = Path(os.environ.get("RECLOOP_KUAIRAND_DIR") or RAW / "kuairand")
+# ml.deep_ranker.prepare's Parquet (KuaiRand-<version>/) and split.json.
+KUAIRAND_PREPARED = PROCESSED / "kuairand"

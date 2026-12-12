@@ -131,6 +131,7 @@ class Registry:
                         "last_used": e.last_used,
                         "ranker": bool(e.bundle.ranking and e.bundle.ranking.ranker is not None),
                         "pctr": bool(e.bundle.ranking and e.bundle.ranking.pctr is not None),
+                        "deep": bool(e.bundle.ranking and e.bundle.ranking.deep is not None),
                     }
                     for v, e in sorted(self._entries.items())
                 ],

@@ -20,20 +20,30 @@ write-ups in `docs/results/`.
   §22.4 before anything is made public.
 - `docs/results/*.md` are generated (`make eval` writes `offline.md`, `make ann` writes
   `ann.md`, `make load` writes `latency.md`; `make latency-report` re-renders it from
-  `artifacts/latency/results.json`; `make billing` writes `billing.md`, `make billing-report`
+  `artifacts/latency/results.json`; `make load-deep-report` writes `latency_deep.md` from the two
+  ladders of `make load-ladder` in `artifacts/latency/deep/`; `make billing` writes `billing.md`, `make billing-report`
   re-renders it from `artifacts/billing/`; `make agent-eval` writes `agent.md`, `make
   agent-latency` adds its chat-path section, `make agent-agreement` its human check; `make
   release-drill` writes `release.md`, `make release-report` re-renders it from
-  `artifacts/release/drill.json`; `make ab-report` writes
-  `ab.md` from `artifacts/ab/` and the sample job's impressions; `make pctr-report` writes
+  `artifacts/release/drill.json` (`RELEASE_NAME=deep`: `release_deep.md` from
+  `artifacts/release/deep/`); `make ab-report` writes
+  `ab.md` from `artifacts/ab/` and the sample job's impressions (`AB_TEST=deep`: `ab_deep.md` from
+  `artifacts/ab/deep/`); `make pctr-report` writes
   `pctr.md` from `artifacts/models/pctr/eval/`; `make deploy-runs` and `make deploy-drill` write
   `deploy.md`, `make deploy-report` re-renders it from `artifacts/deploy/`; `make minionerec`
   writes `minionerec.md` from `artifacts/minionerec/`; `make nearline-report` writes
-  `nearline.md` from `artifacts/nearline/ab/` and the sample job's impressions); change the
-  generator, not the file. The committed `offline.md` is `make setup`, then `make paper-sasrec`,
-  then `make eval` (`make setup` includes `make train-ranker`). `make eval` re-runs give the same
-  bytes; `make train` runs on the CPU with fixed seeds, and two runs with the same worker / thread
-  counts gave identical weights; `make train-ranker` (one thread) gives the same model. The committed
+  `nearline.md` from `artifacts/nearline/ab/` and the sample job's impressions; `make
+  kuairand-baselines` writes `deep_ranker.md`, `make kuairand-report` re-renders it from
+  `artifacts/deep_ranker/baselines/`; `make kuairand-deep` writes `deep_ranker_ablation.md`, `make
+  kuairand-deep-report` re-renders it from `artifacts/deep_ranker/deep/`; `make kuairand-scale`
+  writes `deep_ranker_scale.md`, `make kuairand-latency` adds its inference-latency section, `make
+  kuairand-scale-report` re-renders it from `artifacts/deep_ranker/scale/`; `make deep-ranker-report`
+  writes `deep_ranker_report.md`, M8's technical report, from those, `artifacts/eval/offline.json` and
+  stage 5's runs); change the generator, not the file. The committed `offline.md` is `make setup`, then `make paper-sasrec`,
+  then `make eval` (`make setup` includes `make train-ranker` and `make train-deep`). `make eval`
+  re-runs give the same bytes; `make train` runs on the CPU with fixed seeds, and two runs with the
+  same worker / thread counts gave identical weights; `make train-ranker` (one thread) gives the
+  same model, `make train-deep` (CPU, 4 threads) the same weights. The committed
   `agent.md` is a fresh database (`make setup`: no orders, stock as ingested), then `make
   agent-eval`, then `make agent-latency` with the services up; re-runs differ only in their
   latency sections, and the report says when the database had orders (each one took a unit of
@@ -104,7 +114,8 @@ ml/                         Python 3.12 uv project (own .venv); run modules from
   data/                     download, prefilter_meta, preprocess, catalog, verify, text_embed,
                             ingest, seed_redis
   models/                   pop, itemcf, sasrec (+ train_sasrec), rrf, ranker (+ train_ranker:
-                            LightGBM LambdaRank), pctr (logistic regression)
+                            LightGBM LambdaRank), pctr (logistic regression), deep (+ train_deep:
+                            M8's deep ranker on Office Products)
   ranking/                  candidates (the api's recall + RRF replayed), features, onnx_trees
                             (LightGBM -> ONNX TreeEnsembleRegressor)
   samples/                  export (events_raw -> Parquet by day), job (PySpark: attribution,
@@ -115,6 +126,22 @@ ml/                         Python 3.12 uv project (own .venv); run modules from
   ann/                      ANN benchmark (FAISS Flat / IVF / HNSW / IVF-PQ) and index updates
   experiment/               bucketing (Python twin of serving/internal/experiment)
   nearline/                 keys, worker: the nearline generation worker (M7, Redis side)
+  deep_ranker/              (M8) the deep multi-task ranker: kuairand (the dataset's
+                            pins, files, columns, labels), download (`make kuairand`), synthetic
+                            (a small KuaiRand-shaped dataset for tests and local runs),
+                            prepare (CSV -> Parquet + checks), split (the time split),
+                            ddp_check (a two-GPU machine's versions, kernels and a DDP run),
+                            features (an exposure's features), metrics (AUC, GAUC, log loss,
+                            ECE, NDCG@10 + user bootstrap), baselines (stage 2: historical
+                            rate, LR, LightGBM per label; `make kuairand-baselines`), model
+                            (the network: embeddings, DCN-v2, target attention, MMoE), train
+                            (stage 3 on MPS: ablation, seesaw, calibration; `make kuairand-deep`);
+                            stage 4: spark_job / spark_samples (prepare and stage 2's frames in
+                            Spark, for 27K), pack (the trainer's arrays + zip), ddp_train (the
+                            two-GPU trainer: torch + numpy only), kaggle (its notebook), reference
+                            (LightGBM on a tenth of train), scale (the results, ONNX),
+                            latency (its ONNX model on the CPU); stage 6: report (the
+                            technical report, `make deep-ranker-report`)
   tests/
 minionerec/                 Python 3.12 uv project (own .venv, Apple Silicon only): MiniOneRec's
                             evaluate.py + evaluate.py.patch on MPS (upstream, generate, cost);
@@ -156,7 +183,8 @@ agent/                      Python 3.12 uv project (own .venv): the shopping ass
   chat, server              ChatService (one turn -> events), FastAPI POST /v1/chat (SSE, :18083)
   eval/                     cases.jsonl (150, generated), harness, metrics, judge, report,
                             chat_latency (the chat path through the running services)
-data/        (ignored) raw/ downloads, hf/ model files, processed/ outputs of `make data`
+data/        (ignored) raw/ downloads (raw/kuairand/: KuaiRand's archives, unpacked versions and
+             their manifests), hf/ model files, processed/ outputs of `make data`
 third_party/ (ignored) MiniOneRec and SASRec.pytorch clones
 artifacts/   (ignored) models/sasrec, models/ranker, models/pctr, bundles/<version> +
              bundles/current, eval/, e2e/, logs/, samples/ (raw/, impressions/, train/, meta/),
@@ -164,29 +192,53 @@ artifacts/   (ignored) models/sasrec, models/ranker, models/pctr, bundles/<versi
              sim/ (world.json, run ledgers), latency/ (results.json),
              minionerec/ (runs/<name>/, cost/, upstream/ = the staged, patched evaluate.py),
              nearline/ (ab/: run.json, worker/, traffic/, served_gen.jsonl),
-             deploy/ (results.json, k6 summaries, drill/)
+             deploy/ (results.json, k6 summaries, drill/),
+             deep_ranker/ (ddp_check_*.json, baselines/<version>/ and deep/<version>/: eval.json,
+             predictions.parquet; pack/<version>[.zip], kaggle/ (the notebook, STEPS_<version>.md,
+             <version>/: the downloaded run), reference/<version>/, scale/<version>/: eval.json,
+             ranker.onnx)
 ```
 
 ## Commands
 
 ```
-make setup         # up, data, ingest, train, train-ranker, eval, bundle, seed, web-install:
+make setup         # up, data, ingest, train, train-ranker, train-deep, eval, bundle, seed, web-install:
                    # clean checkout -> demo
 make up            # images + compose up --wait (event pipeline and monitoring too) + migrations
 make images        # cross-compile api, aggregator, billing into .cache/linux, build recloop/go:dev
 make data          # fetch + checksum inputs, re-run MiniOneRec preprocessing, export, verify,
                    # text embeddings (bge-small-en-v1.5)
+make kuairand      # KuaiRand from Zenodo (KUAIRAND=1K | Pure | 27K): download (resumable), MD5,
+                   # unpack, check against the README -> data/raw/kuairand (RECLOOP_KUAIRAND_DIR)
+make kuairand-prepare  # KUAIRAND=1K | Pure: CSV -> Parquet by day + checks (prepare.json), then
+                       # the time split (split.json) -> data/processed/kuairand/KuaiRand-<version>
+make kuairand-split    # the split again (SPLIT_FLAGS="--train-from ... --valid-from ... --test-from")
+make kuairand-spark    # KUAIRAND=27K: kuairand-prepare's output and the split through Spark, in the
+                       # sample job's image (SPARK_CPUS=8 SPARK_MEMORY=5 SPARK_PARTITIONS=512: 16 min)
+make kuairand-samples  # stage 2's feature frames of every set through Spark -> .../samples (19 min)
+make kuairand-pack     # the trainer's arrays + their zip -> artifacts/deep_ranker/pack (27K: 8 min)
+make kuairand-kaggle   # the Kaggle notebook -> artifacts/deep_ranker/kaggle/kuairand_<version>.ipynb
+make kuairand-reference  # LightGBM on a tenth of train, one thread -> artifacts/deep_ranker/reference
+make kuairand-scale    # the downloaded Kaggle run vs the reference, ONNX checked row by row ->
+                       # docs/results/deep_ranker_scale.md (kuairand-scale-report re-renders it)
+make kuairand-latency  # its ONNX model on the CPU, 1-1,000 rows a call, 1 and 2 threads (quiet
+                       # machine: no Docker container; KUAIRAND_LATENCY_FLAGS=--containers-ok: the
+                       # load only, containers recorded) -> deep_ranker_scale.md's latency section
+make deep-ranker-report  # M8's technical report from every stage's results (1K, 27K, offline.json, the
+                         # store's runs) -> docs/results/deep_ranker_report.md
 make ingest        # migrations + items (text_emb, simulated stock) / users into PostgreSQL
 make train         # SASRec grid on train/valid (CPU, ~11 min) -> artifacts/models/sasrec
 make paper-sasrec  # re-run MiniOneRec's sasrec.py on the split (~18 min; make eval picks it up)
 make train-ranker  # LightGBM LambdaRank on the validation split (~7 min) -> artifacts/models/ranker
-make eval          # Pop / ItemCF / SASRec / RRF / LambdaRank -> docs/results/offline.md (needs
-                   # train and train-ranker; no database)
+make train-deep    # the deep ranker (M8) on the validation split (CPU, ~5 min) -> artifacts/models/deep
+make eval          # Pop / ItemCF / SASRec / RRF / LambdaRank / Deep -> docs/results/offline.md
+                   # (needs train, train-ranker and train-deep; no database)
 make ann           # ANN benchmark + index updates -> docs/results/ann.md (~25 min; idle machine:
                    # it marks the report preliminary when the load average is above 2 at the start)
 make bundle        # artifacts/bundles/<version> (ONNX encoder, FAISS, ItemCF/Pop tables, M4: feature
-                   # tables, ONNX ranker, pCTR if trained); current -> it only when there is none
-                   # (BUNDLE_FLAGS=--current forces it; --sasrec PATH, --no-ranker, --no-pctr)
+                   # tables, ONNX ranker, pCTR if trained, M8: ONNX deep ranker); current -> it only
+                   # when there is none (BUNDLE_FLAGS=--current forces it; --sasrec PATH,
+                   # --no-ranker, --no-deep, --no-pctr)
 make seed          # FLUSHDB both Redis instances (cache first), load dataset users' train-period
                    # history + demo users into the state Redis
 make rebuild-redis # seed + replay events_raw (FROM=db, default) or the event log (FROM=log)
@@ -207,6 +259,9 @@ make load          # latency experiments -> docs/results/latency.md (~2 h; idle 
                    # report marks itself preliminary if the VM is not 8 CPUs or the machine is busy;
                    # LOAD_FLAGS='--resume "<reason>"' continues results.json, the report says so)
 make load-smoke    # 1 repeat, 15 s runs -> artifacts/latency/smoke.md (development)
+make load-ladder   # only the ladder, on the bundle the bench api serves -> LADDER_OUT (M8: old.json
+                   # and new.json in artifacts/latency/deep/, without and with the deep ranker)
+make load-deep-report  # the two ladders side by side -> docs/results/latency_deep.md
 make latency-report  # re-render latency.md from artifacts/latency/results.json
 make billing       # overdelivery + billing-drill -> docs/results/billing.md (~75 min; stack, model
                    # server and api up; reseeds Redis; refuses to run while other campaigns are
@@ -227,8 +282,10 @@ make pctr-report   # docs/results/pctr.md from artifacts/models/pctr/eval
 make collect       # standing campaigns + COLLECT_SECONDS (900) of simulated traffic for samples
 make release-drill # NEW=<version> BAD=<version>: canary 5% -> full rollout, then BAD activated
                    # and rolled back, under traffic (~35 min) -> docs/results/release.md
+                   # (RELEASE_NAME=deep -> artifacts/release/deep/, release_deep.md)
 make ab            # A/A, then RRF vs LightGBM, 2 x 20 min of traffic -> artifacts/ab/; then
-                   # `make samples` and `make ab-report` -> docs/results/ab.md
+                   # `make samples` and `make ab-report` -> docs/results/ab.md (AB_TEST=deep:
+                   # LightGBM vs the deep ranker -> artifacts/ab/deep/, ab_deep.md)
 make agent-cases   # regenerate agent/eval/cases.jsonl from the items table (read-only)
 make agent-eval    # shopping assistant: baseline + oracle agents -> docs/results/agent.md (~1 min)
 make serve-agent   # shopping assistant service on :18083 (POST /v1/chat; rules parser unless
@@ -778,3 +835,212 @@ interpreter at exit: `ORT_DISABLE_TELEMETRY=1` (Makefile, model-server image, `m
   `sim.gen_ab --seconds 3600 --concurrency 4` (worker `--max-batch 2`), `make samples
   SAMPLES_FLAGS="--complete-through <traffic end + 30 min>"`, `make nearline-report`, `make
   minionerec`.
+
+## Deep multi-task ranker (M8)
+
+- `ml/deep_ranker/` (design §24; its phases and their completion criteria: §24.5): PyTorch
+  DCN-v2 + target attention + MMoE predicting click, long view and like per candidate, each
+  calibrated. Its multi-task data is KuaiRand; Office Products has reviews only (no exposures,
+  watch time or likes). The KuaiRand model stays offline, with an ONNX latency test only: its
+  videos are not the store's items, and 1K's video embeddings alone are ~1.1 GB, above the model
+  server's 1 GB limit (and a release keeps up to 3 versions loaded). The store gets a single-task
+  version trained on Office Products (no MMoE, item embeddings initialised from SASRec's) on
+  LambdaRank's candidates, split and protocol, reported whatever the result.
+- KuaiRand: Zenodo record 10439422 (CC BY 4.0; the GitHub repository is CC BY-SA 4.0). Versions
+  1K (1,000 users, 11,713,045 standard + 43,028 random exposures), Pure (27,285 users, only the
+  7,583 videos of the random pool: 1,436,609 + 1,186,059) and 27K (27,285 users, 32,038,725
+  videos: 322,278,385 + 1,186,059; 46 GB unpacked), all 2022-04-08 .. 05-08. `kuairand.py` pins
+  each archive's size and MD5 (the record's; Zenodo has no SHA-256; the first verified download
+  prints the SHA-256 to pin) and the README (chongminggao/KuaiRand `f8dbf667`): file names,
+  columns, statistics. Zenodo answers Range requests (206), so downloads resume.
+- Every log row is an exposure. Labels (README): `is_click` = a click in the two-column UI, a
+  valid play (>= 7 s, or the whole video if shorter) in the single-column UI; `long_view` =
+  play_time_ms >= min(duration_ms, 18 s); `is_like`. `is_rand` marks the random intervention's
+  videos (`log_random_*`): the evaluation set without the recommender's exposure bias. The
+  `video_features_statistic_*` files are per-video averages over the whole month, evaluation
+  days included: not usable as features (leakage).
+- `make kuairand` writes data/raw/kuairand/KuaiRand-<version>/ and KuaiRand-<version>.json
+  (archive checksums, each file's size, header and rows, counts against the README). A missing
+  file or column fails; a count that differs from the README is recorded. Free space is checked
+  first; `--delete-archive` drops the archive afterwards (27K peaks at ~56 GB while unpacking).
+- Tests (`ml/tests/test_deep_ranker.py`) and local runs use `ml.deep_ranker.synthetic`: the
+  same files and columns with random values (long_view per its definition, Beijing-time
+  `date` / `hourmin` as in the README's example row); a fake opener serves synthetic archives.
+- `make kuairand-prepare` (`prepare.py`, 1K and Pure): logs/standard/ and logs/random/ with one
+  Parquet file per `date` (rows in file order), users.parquet, videos.parquet; the statistic
+  files are not converted. Types are declared (LOG_TYPES, USER_TYPES, VIDEO_TYPES): a first pass
+  reads the logs as doubles and checks every declared integer column is integral and fits; one
+  that is not stays wider (int64, else double) and prepare.json says so. prepare.json: rows per
+  CSV against the manifest, rows and labels per day, nulls, whether `date` / `hourmin` are
+  time_ms's Beijing or UTC day and hour (truncated or rounded), long_view against its
+  definition, is_click against a valid play per tab, duplicates on (user_id, video_id,
+  time_ms) (exact copies vs differing rows), is_rand per log, random exposures also in the
+  standard log, users / videos missing from the tables. Exact copies (every field equal) are
+  dropped, the first kept, one date file at a time (their count must equal the check's);
+  rows sharing the key but differing are kept. The labels are the CSVs' own columns, never
+  re-derived. It keeps the keys in memory (~32 B a row). Output is staged and renamed at the
+  end; the same input gives the same bytes.
+- `split.py`: `Split` (date ranges, inclusive: history 04-08..04-21, train 04-22..05-03, valid
+  05-04..05-05, test 05-06..05-08; settled in stage 1: `date` is the Beijing day), `files` / `read` (a
+  log's date files in a range); random exposures are never training rows (random_valid /
+  random_test: the unbiased sets). split.json: per part rows, users, videos, label rates, the
+  share of rows whose user / video has no earlier standard exposure (and, for valid and test,
+  none in train). Tests: `ml/tests/test_kuairand_prepare.py` (problems written into synthetic
+  CSVs).
+- `ml/deep_ranker/ddp_check.py` checks a two-GPU machine with its own torch (torch, numpy and the
+  standard library only): versions (Python, torch, CUDA, cuDNN, NCCL, driver, PCIe, peer access),
+  each GPU's capability against torch's arch list plus a real matmul and fp16 autocast matmul;
+  then a ranker-shaped toy model (dense embedding gradients, fp16 autocast + GradScaler) under
+  DDP with 1 and 2 processes for each vocabulary (1M: ~256 MB all-reduced per step; 50K: mostly
+  compute): samples/s, peak memory, equal parameters on every rank, speedup, all_reduce times ->
+  JSON. Launches are `torchrun --standalone --local_addr=127.0.0.1`: without it torchrun
+  advertises `socket.getfqdn()`, on macOS `::1`'s reverse name, and the workers hang. `--cpu` is a
+  gloo smoke run (it binds local ports: outside the sandbox); `ml/tests/test_ddp_check.py` runs
+  in one process.
+- Stage 2 (`make kuairand-baselines`, `baselines.py`): per label, the historical rate (video
+  rate smoothed to the user's, smoothed to the history days'), sklearn logistic regression and
+  LightGBM (binary, one thread, deterministic, early stopping on valid), fit on train, settings
+  by valid log loss, scored once on test and random_test; paired differences minus LightGBM.
+  `features.py`: what is known at the exposure (tab, hour, video length; the user and video
+  tables as category codes, -1 = missing; the user's and the video's standard exposures and
+  positives on the days before, `Counts`); never the exposure's own outcomes, the statistic
+  files or the ids. `metrics.py`: AUC, GAUC, log loss, ECE (10 equal-mass bins), NDCG@10 per
+  (user, day) with ties in a fixed random order; user bootstrap (`ml/eval/bootstrap.py`); the
+  report gives ECE without an interval (resampling inflates a sum of absolute values). Tests:
+  `test_deep_ranker_metrics.py` (AUC and log loss against scikit-learn, every replicate against
+  the weighted metric), `test_deep_ranker_baselines.py` (counts of earlier days only, an end-to-end
+  run on synthetic data whose re-run gives the same report).
+- Stage 3 (`make kuairand-deep`, `train.py`, `model.py`; MPS, ~1 h and 8 GB on the M4 Max with the
+  compose stack up): the network one block at a time, the three labels with equal loss weights:
+  mlp -> dcn (3 full-rank cross layers) -> din (target attention: the candidate's video and tag
+  over the user's last 50 clicked videos before the exposure's day, `features.Clicks`; DIN's
+  activation unit with a softmax) -> mmoe (4 experts, a gate per task). Seesaw: din's network on
+  one label alone, and MMoE with one label's weight 5. Platt scaling of MMoE's scores on valid
+  (both test sets) and on random_valid (random_test). Inputs: stage 2's frames in stage 2's row
+  order (`baselines.parts`); categories as embeddings (a code not in train = missing = a zero
+  vector), NUMERIC through `LRDesign.numeric`, the user id, the video id only for videos with at
+  least 100 standard exposures before the valid days (1,855 on 1K, 0.6% of test exposures; lower
+  thresholds overfit on valid, design §19). Training: Adam 1e-3, batches of 4,096, the valid log
+  loss 4 times an epoch, the best check kept, the learning rate halved after a check without a
+  better one, stop after 4 such checks or 8 epochs; 3 seeds (the first scored with intervals, the
+  max − min over all three reported). LightGBM's stored predictions (stage 2's
+  predictions.parquet, whose rows must match: the run refuses otherwise) are paired with every
+  model. MPS training is not bitwise repeatable (one seed, two runs: parameters differ by ~6e-3
+  after 40 steps); on the CPU it is. Tests: `test_deep_ranker_train.py` (padding and missing
+  codes change nothing, Platt recovers a known miscalibration, a synthetic run end to end on the
+  CPU whose re-run gives the same eval.json, rows that differ from stage 2's are refused).
+- Stage 4 (design §24.3, §19 2026-12-11): 27K processed and encoded on the Mac, trained on
+  Kaggle's two T4s, scored on the Mac. `spark_job.py` (`make kuairand-spark`): prepare.py's
+  output and prepare.json's checks in PySpark (the sample job's image; CPUs, memory, shuffle
+  partitions and the temporary directory are parameters); rows keep the CSVs' order (file, block
+  start, `monotonically_increasing_id`). `spark_samples.py` (`make kuairand-samples`):
+  `baselines.parts`' frames, one date file at a time (the user and video day counts first, the
+  video's partitioned by day), one Parquet file per date in row order. A column's codes are read
+  from its table, not from the frame joined so far (each join doubled the plan: heap exhausted).
+  Tests (`make test-kuairand-spark`, in the container): equal to prepare.py and features.py on
+  synthetic data with the problems written in; on real data Pure's and 1K's frames equal
+  features.py's value for value, and 27K's random log (the same CSVs as Pure's) equals
+  prepare.py's Pure output. 27K: 322,278,385 standard rows read (the README's), 2,696,809 exact
+  copies dropped; train 129,921,780, valid 21,844,946, test 32,460,025, random_valid 205,713,
+  random_test 322,152 exposures.
+- `pack.py` (`make kuairand-pack`): stage 3's `Encoder` encoding as arrays (categories int16,
+  numeric float32, labels int8, ids int32, day int16; clicks as sorted (user << 20 | day) keys
+  with their video and tag), ~141 B a row, meta.json with every array's SHA-256; `--zip`. On 1K
+  every array equals the Encoder's (19 of 112 M numeric values one float32 step apart). 27K:
+  27.8 GB, zipped 4.4 GB; 449,293 videos in the vocabulary (≥ 100 standard exposures before the
+  valid days, the others one index; design §19).
+- `ddp_train.py` (torch, numpy and model.py only: the training machine's torch): `unpack` (the
+  Dataset's zip or its files -> /tmp, every SHA-256 checked), `bench` (training steps of random
+  train rows per process), `train` (`train.fit`'s loop: in one process stage 3's fit bit for bit;
+  under DDP each process takes `np.array_split`'s share of the global batch and scales its loss
+  by its share, so the averaged gradient is the batch's; the valid log loss is summed over the
+  processes in float64; `--hours`: past that much training, every process alike, it checks once
+  more and stops with the best state). Sets are memory-mapped (the processes share the page
+  cache) and read once in order first (`Pack.warm`): a batch's random rows take a few ms from
+  the page cache, ~0.4 s from disk (27K's train arrays are 18.3 GB, more than this Mac keeps
+  cached with the stack up; the benches' "reading rows" column shows it). Two gloo processes on
+  synthetic data: the same checks and best epoch as one, predictions within 4e-7. `kaggle.py`
+  (`make kuairand-kaggle`): a notebook that writes model.py, ddp_train.py and train.py's
+  settings out, then unpacks, benches 1 and 2 GPUs at 2,048 and 4,096 rows per GPU and trains
+  MMoE (one seed) on 2 GPUs for at most 10 h (a session has 12). It runs as a saved version on
+  a private Dataset of the zip, both made with Kaggle's CLI (`kaggle datasets create`; `kaggle
+  kernels push`, accelerator `NvidiaTeslaT4` = T4 x2, internet off: no editor session);
+  `kaggle kernels output` fetches its out/ into `artifacts/deep_ranker/kaggle/<version>/`
+  (`artifacts/deep_ranker/kaggle/STEPS_<version>.md`). The pack is found under /kaggle/input
+  through symlinked directories too.
+- `reference.py` (`make kuairand-reference`): stage 2's LightGBM fit on a tenth of the train rows
+  (splitmix64 of (day << 32 | the row's position in its date file) below 0.1 x 2^64), early
+  stopping on the whole valid set; at rate 1 it is stage 2's model, prediction for prediction.
+  27K: 12,991,517 rows, 789 / 789 / 429 rounds (click, long view, like), 77 min, 13.9 GB.
+  `scale.py` (`make kuairand-scale`): the downloaded run against it on test and random_test
+  (Platt as in stage 3, paired differences, user bootstrap), the benches' throughput and
+  speedups, and ONNX: the downloaded state exported with this checkout's torch (opset 18, a
+  dynamic batch), every row of random_valid and random_test within 1e-4 of PyTorch's logits (the
+  bundle's tolerance), PyTorch's probabilities within 1e-4 of the downloaded ones (else refused).
+  The bootstrap takes 6.4 min and 4.9 GB per model and label on 27K's test set (32.5 M rows): the
+  27K run took 52 min and 13.0 GB. Tests: `test_deep_ranker_pack.py`,
+  `test_deep_ranker_ddp_train.py`, `test_deep_ranker_reference.py`, `test_deep_ranker_scale.py`.
+- The committed `deep_ranker_scale.md` (27K, 2026-12-12 UTC): the zip uploaded in 56 min (~1.2
+  MB/s; the Dataset unpacked by Kaggle into 27K/, mounted under /kaggle/input/datasets/), one
+  Kaggle run of 1 h 3 min: unpack and SHA-256 4 min, the benches, training 52 min (best check at
+  epoch 1, stopped on patience at 2), predictions 1.8 min; out/ downloaded (34 s), `make
+  kuairand-scale`. Two T4s: 1.23× / 1.54× one T4's samples/s at 2,048 / 4,096 rows per GPU, 1.07×
+  at the training's global batch of 4,096 (no NVLink: all-reducing 66 MB of gradients is ~16 of a
+  step's 44 ms). MMoE against LightGBM on a tenth of train: on test LightGBM leads on click and
+  long view (MMoE's AUC 0.003 lower, log loss 0.003-0.004 higher), MMoE leads NDCG@10 on every
+  label and AUC / GAUC on like; on random_test MMoE leads AUC, GAUC and NDCG@10 on click and long
+  view. ONNX against PyTorch
+  4.1e-05 at most; PyTorch on the CPU against Kaggle's GPU predictions 5.5e-06.
+- Stage 5 (design §24.4, §19 2026-12-12), the store's version: `ml/models/deep.py` (`Deep`, a
+  model of `make eval`) re-ranks RRF's 300 candidates from LambdaRank's 10 features (standardised,
+  missing = 0 plus a flag, ranks as log(rank)), the candidate's item embedding and DIN attention
+  over the history (SASRec's embeddings), 3 DCN-v2 cross layers, an MLP and a tower; one target
+  (`next`). `make train-deep`: softmax cross-entropy over each query's candidates, LambdaRank's 4
+  folds, grid {embeddings frozen / fine-tuned} x {lr 1e-3, 3e-4}, refit on every query for the
+  mean best epochs. Bundle: `ranking.deep` (model "deep", `deep_ranker.onnx` = `deep.Serve`:
+  features (n, 10) float32 with NaN, items (n,) int64, history (10,) int64 left-padded with -1 ->
+  scores (n, targets); checked against PyTorch on every validation candidate, `deep_golden.json`
+  = rank_golden's queries) next to LightGBM's `ranking.ranker`. The model server loads each
+  ranker entry by its model type (`ranking.RUNNERS`; another type refuses the bundle) and Rank
+  returns `deep_ranker` and `deep_scores` (one `TargetScores` per target) besides LightGBM's.
+  The api: ranker `deep` orders by the first target's scores; served items log `deep` (payload
+  `deep_target`) next to `lgbm`, for every rank variant; a rank-layer variant naming a ranker
+  not in `ranking.Names` is refused (admin PUT 400; the loader keeps the previous config, at
+  startup the api does not start), and so is an unknown `RANKER`. Tests:
+  `ml/tests/test_deep_rank.py`, model_server's `test_ranking.py`, serving's `rank_test.go`.
+- The committed stage-5 reports (2026-12-12 UTC, this Mac with the compose stack and another
+  project's three containers up, Docker's VM 14 CPUs, the 1-minute load ~3.6 from macOS's storage
+  service: both ladders are marked preliminary): `make load-ladder
+  LADDER_OUT=artifacts/latency/deep/old.json` with `2026-12-11-sasrec64-23addead` active (LightGBM
+  only); `make bundle BUNDLE_FLAGS="--sasrec artifacts/models/sasrec/trials/8.pt"` (the bad release
+  `2026-12-12-sasrec64-b3690fec`); the model server and the api on the host; `make release-drill
+  NEW=2026-12-12-sasrec64-2b33a987 BAD=2026-12-12-sasrec64-b3690fec RELEASE_NAME=deep` (2b33a987
+  stays active); `make ab AB_TEST=deep`; `make samples SAMPLES_FLAGS="--complete-through <the A/B's
+  end + 30 min>"`, `make ab-report AB_TEST=deep`; the standing campaigns ended (`DELETE
+  /v1/campaigns/{id}`), `rank-ab-v2` stopped and the host servers stopped (the first ladder's
+  setup); `make load-ladder LADDER_OUT=artifacts/latency/deep/new.json`, `make load-deep-report`;
+  `make bench-down`, `make kuairand-latency KUAIRAND=27K KUAIRAND_LATENCY_FLAGS=--containers-ok`
+  (System Settings quit first: its Storage page kept the storage scan at ~100 % CPU and the load
+  above 2 for hours; with it closed the load fell below 2 within 2 minutes).
+  The day held 12.6 M events, most of them the ladder's: the sample job's first run failed reading
+  an LZ4 spill file back ("Stream is corrupted"); its Spark step passed with
+  `PYSPARK_SUBMIT_ARGS="--conf spark.io.compression.codec=zstd pyspark-shell"` (the codec does not
+  change the output). The canary passed, the bad release went back in one switch; the A/A and SRM
+  pass, home CTR deep - LightGBM -0.0003 [-0.0009, +0.0002]. The A/A and the A/B split the users
+  alike (the rank layer's buckets), so `ab_report.py` quotes the A/A next to every A/B metric with
+  p < 0.05 (sponsored CTR +28.6 %, the same users +15.3 % in the A/A). The SLO holds up to 600/s
+  with the deep ranker, 800/s without (at 800/s the breakers keep reopening and a degraded list is
+  not cached); below that P99 is 2.5-3.2 ms higher and the model server's CPU about doubles. The
+  KuaiRand ranker's ONNX model scores 300 rows a call in 2.8 ms (P99 2.9) on 2 threads, 3.6 ms
+  (P99 4.0) on 1.
+- Stage 6 (design §24.7, §19 2026-12-12): `ml/deep_ranker/report.py` (`make deep-ranker-report`) writes
+  `deep_ranker_report.md` from the files the stages wrote: 1K's baselines and ablation, 27K's
+  eval.json and latency.json, `artifacts/eval/offline.json`, `artifacts/release/deep/drill.json`,
+  `artifacts/ab/deep/report.json` and both ladders (the SLO rate is `loadtest.report.slo_capacity`,
+  as in latency_deep.md). It computes nothing new, and its sentences follow the intervals (a lead
+  is claimed only when the paired intervals point one way and none the other); a missing file
+  stops it. Tests: `test_deep_ranker_report.py`. README's highlight gives both datasets'
+  conclusions; the architecture diagram's Rank rows and docs/architecture.md §13 show the deep
+  ranker. Every M8 report re-renders to the same bytes, and so does offline.md: its MiniOneRec
+  sasrec.py rows are now this machine's `make paper-sasrec` (HR@10 0.1155, NDCG@10 0.0867, best epoch
+  157, two runs identical; the M4 Pro gave 0.1231 / 0.0917 with the same torch, §19 2026-12-12).

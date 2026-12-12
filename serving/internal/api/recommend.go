@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net"
 	"net/http"
@@ -134,9 +135,11 @@ type servedItem struct {
 	PCTRPPM    int64          `json:"pctr_ppm,omitempty"`
 	AdToken    string         `json:"ad_token,omitempty"`
 	// M4: the ranker's features of this item at serving time (payload "features" names them;
-	// null = missing) and its LightGBM score, logged for both rank variants.
+	// null = missing) and its LightGBM score, logged for every rank variant; M8: the deep
+	// ranker's score (its first target, payload "deep_target") when the bundle has one.
 	F    ranking.Features `json:"f,omitempty"`
 	LGBM *float64         `json:"lgbm,omitempty"`
+	Deep *float64         `json:"deep,omitempty"`
 	// The item's impressions and clicks of the last hour and day at serving time
 	// (itemctr.Counts.Array), logged with F: the pCTR's CTR inputs (design §7.5, §9.2 step 3).
 	ICTR *[4]uint32 `json:"ictr,omitempty"`
@@ -158,11 +161,12 @@ type servedPayload struct {
 	HV             int64                            `json:"hv"`
 	Items          []servedItem                     `json:"items"`
 	Ads            *adResult                        `json:"ads,omitempty"` // the ads stage (first page only)
-	// M4: what ordered the organic list ("rrf" or "lightgbm"), the names of the items' feature
-	// columns, and the pCTR model of the sponsored slots ("fixed", "logreg").
-	Ranker    string   `json:"ranker,omitempty"`
-	Features  []string `json:"features,omitempty"`
-	PCTRModel string   `json:"pctr_model,omitempty"`
+	// M4: what ordered the organic list ("rrf", "lightgbm", M8: "deep"), the names of the
+	// items' feature columns, and the pCTR model of the sponsored slots ("fixed", "logreg").
+	Ranker     string   `json:"ranker,omitempty"`
+	Features   []string `json:"features,omitempty"`
+	DeepTarget string   `json:"deep_target,omitempty"` // M8: the target of the items' deep scores
+	PCTRModel  string   `json:"pctr_model,omitempty"`
 	// M7: the nearline generation result the request saw (arms with the gen source only).
 	Gen *genServed `json:"gen,omitempty"`
 	// The item CTR table the items' ictr come from: its as-of time and the seed it starts
@@ -261,11 +265,43 @@ func (s *Server) rankParams(a experiment.Assignment) rankParams {
 		s.warn("bad_rank_params", "bad rank experiment params", "exp_id", a.ExpID, "err", err)
 		return p
 	}
-	if v.Ranker == ranking.RRF || v.Ranker == ranking.LightGBM {
-		p.Ranker = v.Ranker
+	if v.Ranker != "" {
+		p.Ranker = v.Ranker // a known name: CheckExperiments refuses configs with any other
 	}
 	p.PinVersion = v.PinVersion
 	return p
+}
+
+// CheckExperiments refuses a config whose rank-layer variant names a ranker the api cannot
+// order by (design §24.4): it would otherwise serve the default ranker without a word. The
+// experiment loader runs it on every refresh (the previous config stays), the admin api on
+// every PUT.
+func CheckExperiments(exps []experiment.Experiment) error {
+	for _, e := range exps {
+		if err := checkRankVariants(e.Layer, e.Variants); err != nil {
+			return fmt.Errorf("experiment %s: %w", e.ID, err)
+		}
+	}
+	return nil
+}
+
+func checkRankVariants(layer string, vs []experiment.Variant) error {
+	if layer != "rank" {
+		return nil
+	}
+	for _, v := range vs {
+		if len(v.Params) == 0 {
+			continue
+		}
+		var p rankParams
+		if err := json.Unmarshal(v.Params, &p); err != nil {
+			return fmt.Errorf("variant %s: params: %w", v.Name, err)
+		}
+		if p.Ranker != "" && !ranking.Known(p.Ranker) {
+			return fmt.Errorf("variant %s: unknown ranker %q (known: %s)", v.Name, p.Ranker, strings.Join(ranking.Names, ", "))
+		}
+	}
+	return nil
 }
 
 // bundleFor is the version serving a request: the rank variant's pinned version if it is
@@ -286,10 +322,12 @@ func (s *Server) bundleFor(p rankParams) *bundle.Bundle {
 
 // rendered is what the first page's served event adds about the ranking stage.
 type rendered struct {
-	features map[int32][]float32
-	lgbm     map[int32]float32
-	names    []string
-	ranker   string
+	features   map[int32][]float32
+	lgbm       map[int32]float32
+	deep       map[int32]float32
+	deepTarget string
+	names      []string
+	ranker     string
 }
 
 // request is the state of one recommendation request as it moves through the stages.
@@ -622,25 +660,29 @@ func (s *Server) recommend(q *request, specs []mixer.Spec, limit int, debugOn bo
 				s.warn("rank_"+status, "ranking failed: RRF order", "err", err)
 				complete = false
 			default:
-				rk.names = org.Names
+				rk.names, rk.deepTarget = org.Names, org.DeepTarget
 				rk.features = make(map[int32][]float32, len(fused))
 				rk.lgbm = make(map[int32]float32, len(org.Scores))
+				rk.deep = make(map[int32]float32, len(org.Deep))
 				for i, f := range fused {
 					rk.features[f.ItemID] = org.Features[i]
 					if org.Scores != nil {
 						rk.lgbm[f.ItemID] = org.Scores[i]
 					}
+					if org.Deep != nil {
+						rk.deep[f.ItemID] = org.Deep[i]
+					}
 				}
-				if rp.Ranker == ranking.LightGBM && org.Scores != nil {
-					fused = ranking.Reorder(fused, org.Scores)
-					rk.ranker = ranking.LightGBM
+				if sc := org.ScoresOf(rp.Ranker); sc != nil {
+					fused = ranking.Reorder(fused, sc)
+					rk.ranker = rp.Ranker
 				}
 			}
 		}
 		cands = &cache.Candidates{Items: fused, Versions: versions}
 		q.stage("rank", t)
-	} else if rp.Ranker == ranking.LightGBM && ranks {
-		rk.ranker = ranking.LightGBM // the cached list was ordered by this variant's ranker
+	} else if ranks && b.Ranking.Orders(rp.Ranker) {
+		rk.ranker = rp.Ranker // the cached list was ordered by this variant's ranker
 	} else {
 		rk.ranker = ranking.RRF
 	}

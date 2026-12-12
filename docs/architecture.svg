@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 616" width="900" height="616" role="img" aria-labelledby="title desc">
   <title id="title">RecLoop system architecture</title>
-  <desc id="desc">System architecture of RecLoop. The store (Next.js) and the shopping assistant (FastAPI, Claude) call the Go api. A recommendation request runs five stages inside one 100 ms budget: user context from Redis; recall from SASRec through the gRPC model server, ItemCF, popularity and generated items; weighted RRF fusion and filters; LightGBM ranking through the model server; and a second-price ad auction with budgets and frequency caps. The api reads and writes PostgreSQL with pgvector, a Redis instance for state and one for cache, and publishes events to Redpanda. Stream consumers apply each event once: the aggregator updates the user state, the log sink stores events in PostgreSQL and billing writes the charge ledger. A near-line worker runs MiniOneRec and writes generated items to Redis. Offline, a Spark job joins training samples from the event log, training produces a versioned bundle, and a release goes through validation and a 5 percent canary before the model server serves it. It runs on Docker Compose and on Kubernetes with Helm, HPA and KEDA, observed with Prometheus, Grafana and OpenTelemetry. A pulse follows a request, then a click event, then the offline loop.</desc>
+  <desc id="desc">System architecture of RecLoop. The store (Next.js) and the shopping assistant (FastAPI, Claude) call the Go api. A recommendation request runs five stages inside one 100 ms budget: user context from Redis; recall from SASRec through the gRPC model server, ItemCF, popularity and generated items; weighted RRF fusion and filters; ranking through the model server by LightGBM or a deep ranker (DCN-v2 cross layers and target attention); and a second-price ad auction with budgets and frequency caps. The api reads and writes PostgreSQL with pgvector, a Redis instance for state and one for cache, and publishes events to Redpanda. Stream consumers apply each event once: the aggregator updates the user state, the log sink stores events in PostgreSQL and billing writes the charge ledger. A near-line worker runs MiniOneRec and writes generated items to Redis. Offline, a Spark job joins training samples from the event log, training (SASRec, LightGBM, the deep ranker, pCTR) produces a versioned bundle, and a release goes through validation and a 5 percent canary before the model server serves it. It runs on Docker Compose and on Kubernetes with Helm, HPA and KEDA, observed with Prometheus, Grafana and OpenTelemetry. A pulse follows a request, then a click event, then the offline loop.</desc>
   <style>
     text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif; }
     .eyebrow { font-size: 10.5px; font-weight: 600; letter-spacing: 0.08em; fill: #8e8e93; }
@@ -158,7 +158,7 @@
   <circle cx="243" cy="195" r="8" class="lit" fill="#0a7cff" style="animation-name:w11"/>
   <text x="243" y="199" class="badgenum" text-anchor="middle">4</text>
   <text x="259" y="199.5" class="stage">Rank</text>
-  <text x="352" y="199.5" class="sub">LightGBM, 300 candidates</text>
+  <text x="352" y="199.5" class="sub">LightGBM or DCN-v2 + DIN</text>
   <text x="540" y="199.5" class="budget" text-anchor="end">25 ms</text>
   <rect x="228" y="212" width="320" height="26" rx="8" class="row"/>
   <rect x="228" y="212" width="320" height="26" rx="8" class="rowon" style="animation-name:w12"/>
@@ -180,7 +180,7 @@
   <rect x="608" y="120" width="260" height="24" rx="8" class="row"/>
   <rect x="608" y="120" width="260" height="24" rx="8" class="rowon" style="animation-name:w15"/>
   <text x="620" y="136.5" class="stage">Rank</text>
-  <text x="690" y="136.5" class="sub">LightGBM (ONNX) + pCTR</text>
+  <text x="690" y="136.5" class="sub">LightGBM + deep + pCTR</text>
   <rect x="596" y="172" width="284" height="64" rx="12" class="card"/>
   <text x="608" y="190" class="eyebrow">MINIONEREC · NEAR-LINE</text>
   <text x="608" y="208" class="name">Generative recall</text>
@@ -210,7 +210,7 @@
   <text x="32" y="520" class="sub">attribution, delayed labels</text>
   <rect x="239" y="480" width="203" height="60" rx="12" class="card"/>
   <text x="251" y="504" class="name">Training</text>
-  <text x="251" y="520" class="sub">SASRec · LightGBM · pCTR</text>
+  <text x="251" y="520" class="sub">SASRec, LightGBM, deep, pCTR</text>
   <rect x="458" y="480" width="203" height="60" rx="12" class="card"/>
   <text x="470" y="504" class="name">Versioned bundle</text>
   <text x="470" y="520" class="sub">ONNX, FAISS, golden queries</text>

@@ -89,7 +89,7 @@ class RankRequest(_message.Message):
     def __init__(self, history: _Optional[_Iterable[int]] = ..., candidates: _Optional[_Iterable[_Union[Candidate, _Mapping]]] = ..., ads: _Optional[_Iterable[_Union[AdCandidate, _Mapping]]] = ..., pin_version: _Optional[str] = ...) -> None: ...
 
 class RankResponse(_message.Message):
-    __slots__ = ("model_version", "feature_names", "features", "scores", "ad_features", "ad_pctr", "ranker", "pctr_model")
+    __slots__ = ("model_version", "feature_names", "features", "scores", "ad_features", "ad_pctr", "ranker", "pctr_model", "deep_ranker", "deep_scores")
     MODEL_VERSION_FIELD_NUMBER: _ClassVar[int]
     FEATURE_NAMES_FIELD_NUMBER: _ClassVar[int]
     FEATURES_FIELD_NUMBER: _ClassVar[int]
@@ -98,6 +98,8 @@ class RankResponse(_message.Message):
     AD_PCTR_FIELD_NUMBER: _ClassVar[int]
     RANKER_FIELD_NUMBER: _ClassVar[int]
     PCTR_MODEL_FIELD_NUMBER: _ClassVar[int]
+    DEEP_RANKER_FIELD_NUMBER: _ClassVar[int]
+    DEEP_SCORES_FIELD_NUMBER: _ClassVar[int]
     model_version: str
     feature_names: _containers.RepeatedScalarFieldContainer[str]
     features: _containers.RepeatedScalarFieldContainer[float]
@@ -106,4 +108,14 @@ class RankResponse(_message.Message):
     ad_pctr: _containers.RepeatedScalarFieldContainer[float]
     ranker: str
     pctr_model: str
-    def __init__(self, model_version: _Optional[str] = ..., feature_names: _Optional[_Iterable[str]] = ..., features: _Optional[_Iterable[float]] = ..., scores: _Optional[_Iterable[float]] = ..., ad_features: _Optional[_Iterable[float]] = ..., ad_pctr: _Optional[_Iterable[float]] = ..., ranker: _Optional[str] = ..., pctr_model: _Optional[str] = ...) -> None: ...
+    deep_ranker: str
+    deep_scores: _containers.RepeatedCompositeFieldContainer[TargetScores]
+    def __init__(self, model_version: _Optional[str] = ..., feature_names: _Optional[_Iterable[str]] = ..., features: _Optional[_Iterable[float]] = ..., scores: _Optional[_Iterable[float]] = ..., ad_features: _Optional[_Iterable[float]] = ..., ad_pctr: _Optional[_Iterable[float]] = ..., ranker: _Optional[str] = ..., pctr_model: _Optional[str] = ..., deep_ranker: _Optional[str] = ..., deep_scores: _Optional[_Iterable[_Union[TargetScores, _Mapping]]] = ...) -> None: ...
+
+class TargetScores(_message.Message):
+    __slots__ = ("target", "scores")
+    TARGET_FIELD_NUMBER: _ClassVar[int]
+    SCORES_FIELD_NUMBER: _ClassVar[int]
+    target: str
+    scores: _containers.RepeatedScalarFieldContainer[float]
+    def __init__(self, target: _Optional[str] = ..., scores: _Optional[_Iterable[float]] = ...) -> None: ...

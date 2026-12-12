@@ -6,12 +6,15 @@ ml/ranking/features.py (one row per candidate, float32, NaN = missing):
     sasrec_score, sasrec_rank, itemcf_score, itemcf_rank, pop_rank   from the recall sources' hits
     pop_log, n_sources, price_bucket, cat2_overlap, leaf_overlap      from the tables + history
 
-ranker.onnx scores organic candidates; pctr.json is a logistic regression over a fixed design of
+ranker.onnx scores organic candidates (LightGBM); deep_ranker.onnx (M8, when the bundle has one)
+scores them again, a logit per target, from the same features, the items and the history.
+Each ranker entry of the manifest records its model type, and this module loads it by that type
+(RUNNERS); a type it does not run refuses the bundle. pctr.json is a logistic regression over a fixed design of
 those features plus the slot and the position (ml/models/pctr.py) and, when it has the CTR
 columns, the item's recent impressions and clicks (the api's item CTR table, sent with each ad
 candidate): a smoothed CTR in log-odds and log(1 + impressions), for the last hour and day. Both
-are checked at load: rank_golden.json replays validation queries (features from the hits, then
-scores) and pctr.json carries golden rows; a bundle that disagrees is refused.
+are checked at load: rank_golden.json and deep_golden.json replay validation queries (features
+from the hits, then scores) and pctr.json carries golden rows; a bundle that disagrees is refused.
 """
 
 from __future__ import annotations
@@ -147,8 +150,39 @@ class PCTRModel:
         return 1.0 / (1.0 + np.exp(-(z @ self.coef + self.intercept)))
 
 
+@dataclass(frozen=True)
+class DeepRanker:
+    """M8's deep ranker (ml.models.deep.Serve as ONNX): a logit per target for each candidate,
+    from its feature row, its item id and the history."""
+
+    session: object  # onnxruntime session
+    targets: tuple[str, ...]
+    history_len: int
+    num_items: int
+    name: str = "deep"
+
+    def scores(self, history: list[int], items: np.ndarray, x: np.ndarray) -> np.ndarray:
+        """(n, targets) float32; history is oldest first (items outside the catalog dropped)."""
+        known = [i for i in history if 0 <= i < self.num_items][-self.history_len :]
+        h = np.full(self.history_len, -1, dtype=np.int64)
+        if known:
+            h[self.history_len - len(known) :] = known
+        feed = {
+            "features": np.ascontiguousarray(x, dtype=np.float32),
+            "items": np.asarray(items, dtype=np.int64),
+            "history": h,
+        }
+        return self.session.run(None, feed)[0]
+
+
 class Ranking:
-    def __init__(self, tables: dict, ranker=None, pctr: PCTRModel | None = None):
+    def __init__(
+        self,
+        tables: dict,
+        ranker=None,
+        pctr: PCTRModel | None = None,
+        deep: DeepRanker | None = None,
+    ):
         if tuple(tables["features"]) != FEATURES:
             raise RankingError(
                 f"features.json lists {tables['features']}, this server computes {FEATURES}"
@@ -162,6 +196,7 @@ class Ranking:
         self.num_items = len(self.cat2)
         self.ranker = ranker  # onnxruntime session (or None)
         self.pctr = pctr
+        self.deep = deep
 
     def _overlaps(self, history: list[int], items: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         h = np.asarray([i for i in history if 0 <= i < self.num_items], dtype=np.int64)
@@ -221,6 +256,14 @@ class Ranking:
         inputs = np.where(np.abs(x) <= ZERO_THRESHOLD, np.float32(0), x).astype(np.float32)
         return self.ranker.run(None, {"features": np.ascontiguousarray(inputs)})[0][:, 0]
 
+    def deep_scores(self, history: list[int], items: list[int], x: np.ndarray) -> np.ndarray:
+        """(n, targets) logits of the deep ranker; (0, targets) for no candidates."""
+        if self.deep is None:
+            return np.empty((len(x), 0), dtype=np.float32)
+        if len(x) == 0:
+            return np.empty((0, len(self.deep.targets)), dtype=np.float32)
+        return self.deep.scores(history, np.asarray(items, dtype=np.int64), x)
+
 
 def _onnx_ranker(path: Path):
     import onnxruntime as ort
@@ -231,27 +274,52 @@ def _onnx_ranker(path: Path):
     return ort.InferenceSession(str(path), sess_options=opts, providers=["CPUExecutionProvider"])
 
 
+RANKER_ENTRIES = ("ranker", "deep")  # the manifest's ranker entries (M4, M8)
+RUNNERS = ("lightgbm", "deep")  # the model types this server runs
+
+
 def load(path: Path, manifest: dict, check_golden: bool = True) -> Ranking | None:
-    """The bundle's ranking part, or None for a bundle from before M4 (no features.json)."""
+    """The bundle's ranking part, or None for a bundle from before M4 (no features.json). Each
+    ranker entry is loaded by the model type it records: LightGBM scores Rank's `scores`, the
+    deep ranker its `deep_scores`; one ranker per type."""
     spec = manifest.get("ranking")
     if spec is None:
         return None
     tables = json.loads((path / spec["file"]).read_text())
-    ranker = None
-    if "ranker" in spec:
-        ranker = _onnx_ranker(path / spec["ranker"]["file"])
+    entries = {}
+    for key in RANKER_ENTRIES:
+        if key not in spec:
+            continue
+        model = spec[key].get("model")
+        if model not in RUNNERS:
+            raise RankingError(f"ranking.{key}: this server does not run {model!r} models")
+        if model in entries:
+            raise RankingError(f"ranking.{key}: a second {model} ranker")
+        entries[model] = spec[key]
+    ranker = deep = None
+    if "lightgbm" in entries:
+        ranker = _onnx_ranker(path / entries["lightgbm"]["file"])
+    if "deep" in entries:
+        deep = DeepRanker(
+            _onnx_ranker(path / entries["deep"]["file"]),
+            tuple(entries["deep"]["targets"]),
+            int(manifest["history_len"]),
+            int(manifest["num_items"]),
+        )
     pctr = None
     if "pctr" in manifest:
         pctr_doc = json.loads((path / manifest["pctr"]["file"]).read_text())
         pctr = PCTRModel.from_json(pctr_doc)
-    r = Ranking(tables, ranker, pctr)
+    r = Ranking(tables, ranker, pctr, deep)
     if r.num_items != int(manifest["num_items"]):
         raise RankingError(
             f"features.json has {r.num_items} items, the manifest {manifest['num_items']}"
         )
     if check_golden:
-        if "ranker" in spec:
-            golden_ranker(r, json.loads((path / spec["ranker"]["golden_file"]).read_text()))
+        if ranker is not None:
+            golden_ranker(r, json.loads((path / entries["lightgbm"]["golden_file"]).read_text()))
+        if deep is not None:
+            golden_deep(r, json.loads((path / entries["deep"]["golden_file"]).read_text()))
         if pctr is not None:
             golden_pctr(pctr, pctr_doc["golden"])
     return r
@@ -283,6 +351,33 @@ def golden_ranker(r: Ranking, golden: dict) -> dict:
     }
     if worst_f > golden["feature_tolerance"] or worst_s > golden["score_tolerance"]:
         raise RankingError(f"rank_golden.json disagrees: {out}")
+    return out
+
+
+def golden_deep(r: Ranking, golden: dict) -> dict:
+    """deep_golden.json: features from the hits as for the LightGBM ranker, then the deep
+    ranker's scores of every target."""
+    if tuple(golden["targets"]) != r.deep.targets:
+        raise RankingError(f"deep_golden.json: targets {golden['targets']}, model {r.deep.targets}")
+    worst_f, worst_s = 0.0, 0.0
+    for q in golden["queries"]:
+        hits = [[(s, int(k), float(v)) for s, k, v in h] for h in q["hits"]]
+        x = r.features(q["history"], q["items"], hits)
+        want = np.asarray([_nan(row) for row in q["features"]])
+        if not np.array_equal(np.isnan(x), np.isnan(want)):
+            raise RankingError(
+                f"deep_golden.json: missing features differ (valid row {q['valid_row']})"
+            )
+        worst_f = max(worst_f, float(np.nan_to_num(np.abs(x - want), nan=0.0).max(initial=0.0)))
+        got = r.deep_scores(q["history"], q["items"], x)
+        worst_s = max(worst_s, float(np.abs(got - np.asarray(q["scores"])).max(initial=0.0)))
+    out = {
+        "queries": len(golden["queries"]),
+        "max_feature_diff": worst_f,
+        "max_score_diff": worst_s,
+    }
+    if worst_f > golden["feature_tolerance"] or worst_s > golden["score_tolerance"]:
+        raise RankingError(f"deep_golden.json disagrees: {out}")
     return out
 
 

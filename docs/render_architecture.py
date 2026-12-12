@@ -120,7 +120,7 @@ STAGES = [
     ("User context", "history, purchases, seen", "5 ms", (4, 9)),
     ("Recall", "SASRec, ItemCF, Pop, gen", "35 ms", (9, 16)),
     ("Fuse + filter", "weighted RRF, stock, brand cap", "", (16, 20)),
-    ("Rank", "LightGBM, 300 candidates", "25 ms", (20, 26)),
+    ("Rank", "LightGBM or DCN-v2 + DIN", "25 ms", (20, 26)),
     ("Ads", "GSP auction, budget, caps", "10 ms", (26, 32)),
 ]
 REQUEST_END = 38
@@ -147,7 +147,7 @@ card(*MS)
 text(608, 62, "PYTHON · gRPC", "eyebrow")
 text(608, 80, "Model server", "name")
 text(868, 80, "several bundle versions", "sub", "end")
-for y, name, detail, span in ((90, "Retrieve", "SASRec (ONNX) + FAISS", (12.5, 16)), (120, "Rank", "LightGBM (ONNX) + pCTR", (23.5, 26.5))):
+for y, name, detail, span in ((90, "Retrieve", "SASRec (ONNX) + FAISS", (12.5, 16)), (120, "Rank", "LightGBM + deep + pCTR", (23.5, 26.5))):
     body.append(f'<rect x="608" y="{y}" width="260" height="24" rx="8" class="row"/>')
     body.append(
         f'<rect x="608" y="{y}" width="260" height="24" rx="8" class="rowon" style="animation-name:{window(*span)}"/>'
@@ -180,7 +180,7 @@ TRAIN = (239, 480, 203, 60)
 BUNDLE = (458, 480, 203, 60)
 RELEASE = (677, 480, 203, 60)
 titled(*SPARK, None, "Spark sample job", "attribution, delayed labels")
-titled(*TRAIN, None, "Training", "SASRec · LightGBM · pCTR")
+titled(*TRAIN, None, "Training", "SASRec, LightGBM, deep, pCTR")
 titled(*BUNDLE, None, "Versioned bundle", "ONNX, FAISS, golden queries")
 titled(*RELEASE, None, "Release", "validate → canary 5% → active")
 
@@ -275,12 +275,13 @@ DESC = (
     "System architecture of RecLoop. The store (Next.js) and the shopping assistant (FastAPI, Claude) call the Go "
     "api. A recommendation request runs five stages inside one 100 ms budget: user context from Redis; recall from "
     "SASRec through the gRPC model server, ItemCF, popularity and generated items; weighted RRF fusion and filters; "
-    "LightGBM ranking through the model server; and a second-price ad auction with budgets and frequency caps. The "
+    "ranking through the model server by LightGBM or a deep ranker (DCN-v2 cross layers and target attention); and a "
+    "second-price ad auction with budgets and frequency caps. The "
     "api reads and writes PostgreSQL with pgvector, a Redis instance for state and one for cache, and publishes "
     "events to Redpanda. Stream consumers apply each event once: the aggregator updates the user state, the log "
     "sink stores events in PostgreSQL and billing writes the charge ledger. A near-line worker runs MiniOneRec and "
     "writes generated items to Redis. Offline, a Spark job joins training samples from the event log, training "
-    "produces a versioned bundle, and a release goes through validation and a 5 percent canary before the model "
+    "(SASRec, LightGBM, the deep ranker, pCTR) produces a versioned bundle, and a release goes through validation and a 5 percent canary before the model "
     "server serves it. It runs on Docker Compose and on Kubernetes with Helm, HPA and KEDA, observed with "
     "Prometheus, Grafana and OpenTelemetry. A pulse follows a request, then a click event, then the offline loop."
 )

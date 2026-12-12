@@ -10,7 +10,8 @@ service ModelServer {
   // item index; the same user vector also scores the eligible ad items (relevance, §9.2).
   rpc Retrieve(RetrieveRequest) returns (RetrieveResponse);
   // Describes and scores candidates with the bundle's ranking models (M4): the ranker's
-  // features and LightGBM score of every organic candidate, and the pCTR of every ad candidate.
+  // features and LightGBM score of every organic candidate, and the pCTR of every ad candidate;
+  // with a deep ranker in the bundle (M8), also its score per target.
   rpc Rank(RankRequest) returns (RankResponse);
 }
 
@@ -93,4 +94,15 @@ message RankResponse {
   repeated float ad_pctr = 6;
   string ranker = 7; // e.g. "lightgbm"; empty without a ranker
   string pctr_model = 8; // e.g. "logreg"; empty without a pCTR model
+  // The bundle's deep ranker (M8, design §24.4): "deep", empty without one.
+  string deep_ranker = 9;
+  // Its scores, one entry per target in the bundle's order; a rank variant that asks for the
+  // deep ranker orders the list by the first.
+  repeated TargetScores deep_scores = 10;
+}
+
+// One target's scores of a ranker: one per organic candidate, in request order (higher first).
+message TargetScores {
+  string target = 1; // e.g. "next" (the next reviewed item)
+  repeated float scores = 2;
 }

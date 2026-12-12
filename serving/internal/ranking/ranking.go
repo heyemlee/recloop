@@ -1,12 +1,14 @@
 // Package ranking calls the model server's Rank (design §4.3, §9.2, §13.2; M4): the ranker's
-// features and LightGBM score of every organic candidate, and the pCTR of the ad candidates.
-// The features come back with the scores so the served event can log what the models saw.
+// features and LightGBM score of every organic candidate, the deep ranker's scores when the
+// bundle has one (M8, §24.4), and the pCTR of the ad candidates. The features come back with the
+// scores so the served event can log what the models saw.
 package ranking
 
 import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -19,11 +21,18 @@ import (
 	"github.com/heyemlee/recloop/serving/internal/resilience"
 )
 
-// Rankers a rank-layer experiment can ask for (params {"ranker": ...}).
+// Rankers a rank-layer experiment can ask for (params {"ranker": ...}); a name not in Names
+// is an error, not RRF (design §24.4).
 const (
 	RRF      = "rrf"
 	LightGBM = "lightgbm"
+	Deep     = "deep" // M8: the bundle's deep ranker, by its first target
 )
+
+// Names lists the rankers, Known checks one.
+var Names = []string{RRF, LightGBM, Deep}
+
+func Known(name string) bool { return slices.Contains(Names, name) }
 
 // Client is safe for concurrent use.
 type Client struct {
@@ -40,6 +49,22 @@ type Organic struct {
 	Features [][]float32 // per candidate
 	Scores   []float32   // LightGBM score per candidate; nil when the bundle has no ranker
 	Ranker   string      // "lightgbm" or ""
+	// M8: the deep ranker's score of its first target per candidate (what orders the list
+	// for ranker Deep), and that target; nil and "" when the bundle has no deep ranker.
+	Deep       []float32
+	DeepTarget string
+}
+
+// ScoresOf returns the scores that order the list for a ranker; nil for RRF or a ranker the
+// bundle does not have.
+func (o Organic) ScoresOf(ranker string) []float32 {
+	switch ranker {
+	case LightGBM:
+		return o.Scores
+	case Deep:
+		return o.Deep
+	}
+	return nil
 }
 
 func (c *Client) call(ctx context.Context, req *pb.RankRequest) (*pb.RankResponse, error) {
@@ -94,6 +119,12 @@ func (c *Client) Organic(ctx context.Context, version string, history []int32, c
 		}
 		out.Scores = resp.Scores
 	}
+	if resp.DeepRanker != "" {
+		if len(resp.DeepScores) == 0 || len(resp.DeepScores[0].Scores) != len(cands) {
+			return Organic{}, fmt.Errorf("rank: the deep ranker's scores do not cover the %d candidates", len(cands))
+		}
+		out.Deep, out.DeepTarget = resp.DeepScores[0].Scores, resp.DeepScores[0].Target
+	}
 	return out, nil
 }
 
@@ -139,8 +170,9 @@ func (c *Client) PredictCTR(ctx context.Context, r ads.PCTRRequest) (ads.PCTRRes
 	return ads.PCTRResult{CTR: ctr, Features: feats, FeatureNames: resp.FeatureNames, Model: resp.PctrModel}, nil
 }
 
-// Reorder sorts the candidates by LightGBM score, best first; equal scores keep RRF's order.
-// The Score of each item becomes the LightGBM score (what ordered the list).
+// Reorder sorts the candidates by a ranker's scores (LightGBM's or the deep ranker's), best
+// first; equal scores keep RRF's order. The Score of each item becomes that score (what ordered
+// the list).
 func Reorder(cands []mixer.Fused, scores []float32) []mixer.Fused {
 	type pair struct {
 		f mixer.Fused

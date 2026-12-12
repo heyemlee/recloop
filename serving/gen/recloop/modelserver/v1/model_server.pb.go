@@ -541,9 +541,14 @@ type RankResponse struct {
 	// One feature row per ad candidate, row-major, in request order.
 	AdFeatures []float32 `protobuf:"fixed32,5,rep,packed,name=ad_features,json=adFeatures,proto3" json:"ad_features,omitempty"`
 	// pCTR per ad candidate at the reference position; empty if the bundle has no pCTR model.
-	AdPctr        []float32 `protobuf:"fixed32,6,rep,packed,name=ad_pctr,json=adPctr,proto3" json:"ad_pctr,omitempty"`
-	Ranker        string    `protobuf:"bytes,7,opt,name=ranker,proto3" json:"ranker,omitempty"`                        // e.g. "lightgbm"; empty without a ranker
-	PctrModel     string    `protobuf:"bytes,8,opt,name=pctr_model,json=pctrModel,proto3" json:"pctr_model,omitempty"` // e.g. "logreg"; empty without a pCTR model
+	AdPctr    []float32 `protobuf:"fixed32,6,rep,packed,name=ad_pctr,json=adPctr,proto3" json:"ad_pctr,omitempty"`
+	Ranker    string    `protobuf:"bytes,7,opt,name=ranker,proto3" json:"ranker,omitempty"`                        // e.g. "lightgbm"; empty without a ranker
+	PctrModel string    `protobuf:"bytes,8,opt,name=pctr_model,json=pctrModel,proto3" json:"pctr_model,omitempty"` // e.g. "logreg"; empty without a pCTR model
+	// The bundle's deep ranker (M8, design §24.4): "deep", empty without one.
+	DeepRanker string `protobuf:"bytes,9,opt,name=deep_ranker,json=deepRanker,proto3" json:"deep_ranker,omitempty"`
+	// Its scores, one entry per target in the bundle's order; a rank variant that asks for the
+	// deep ranker orders the list by the first.
+	DeepScores    []*TargetScores `protobuf:"bytes,10,rep,name=deep_scores,json=deepScores,proto3" json:"deep_scores,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -634,6 +639,73 @@ func (x *RankResponse) GetPctrModel() string {
 	return ""
 }
 
+func (x *RankResponse) GetDeepRanker() string {
+	if x != nil {
+		return x.DeepRanker
+	}
+	return ""
+}
+
+func (x *RankResponse) GetDeepScores() []*TargetScores {
+	if x != nil {
+		return x.DeepScores
+	}
+	return nil
+}
+
+// One target's scores of a ranker: one per organic candidate, in request order (higher first).
+type TargetScores struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Target        string                 `protobuf:"bytes,1,opt,name=target,proto3" json:"target,omitempty"` // e.g. "next" (the next reviewed item)
+	Scores        []float32              `protobuf:"fixed32,2,rep,packed,name=scores,proto3" json:"scores,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TargetScores) Reset() {
+	*x = TargetScores{}
+	mi := &file_recloop_modelserver_v1_model_server_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TargetScores) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TargetScores) ProtoMessage() {}
+
+func (x *TargetScores) ProtoReflect() protoreflect.Message {
+	mi := &file_recloop_modelserver_v1_model_server_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TargetScores.ProtoReflect.Descriptor instead.
+func (*TargetScores) Descriptor() ([]byte, []int) {
+	return file_recloop_modelserver_v1_model_server_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *TargetScores) GetTarget() string {
+	if x != nil {
+		return x.Target
+	}
+	return ""
+}
+
+func (x *TargetScores) GetScores() []float32 {
+	if x != nil {
+		return x.Scores
+	}
+	return nil
+}
+
 var File_recloop_modelserver_v1_model_server_proto protoreflect.FileDescriptor
 
 const file_recloop_modelserver_v1_model_server_proto_rawDesc = "" +
@@ -680,7 +752,7 @@ const file_recloop_modelserver_v1_model_server_proto_rawDesc = "" +
 	"candidates\x125\n" +
 	"\x03ads\x18\x03 \x03(\v2#.recloop.modelserver.v1.AdCandidateR\x03ads\x12\x1f\n" +
 	"\vpin_version\x18\x04 \x01(\tR\n" +
-	"pinVersion\"\xfd\x01\n" +
+	"pinVersion\"\xe5\x02\n" +
 	"\fRankResponse\x12#\n" +
 	"\rmodel_version\x18\x01 \x01(\tR\fmodelVersion\x12#\n" +
 	"\rfeature_names\x18\x02 \x03(\tR\ffeatureNames\x12\x1a\n" +
@@ -691,7 +763,15 @@ const file_recloop_modelserver_v1_model_server_proto_rawDesc = "" +
 	"\aad_pctr\x18\x06 \x03(\x02R\x06adPctr\x12\x16\n" +
 	"\x06ranker\x18\a \x01(\tR\x06ranker\x12\x1d\n" +
 	"\n" +
-	"pctr_model\x18\b \x01(\tR\tpctrModel2\xbf\x01\n" +
+	"pctr_model\x18\b \x01(\tR\tpctrModel\x12\x1f\n" +
+	"\vdeep_ranker\x18\t \x01(\tR\n" +
+	"deepRanker\x12E\n" +
+	"\vdeep_scores\x18\n" +
+	" \x03(\v2$.recloop.modelserver.v1.TargetScoresR\n" +
+	"deepScores\">\n" +
+	"\fTargetScores\x12\x16\n" +
+	"\x06target\x18\x01 \x01(\tR\x06target\x12\x16\n" +
+	"\x06scores\x18\x02 \x03(\x02R\x06scores2\xbf\x01\n" +
 	"\vModelServer\x12]\n" +
 	"\bRetrieve\x12'.recloop.modelserver.v1.RetrieveRequest\x1a(.recloop.modelserver.v1.RetrieveResponse\x12Q\n" +
 	"\x04Rank\x12#.recloop.modelserver.v1.RankRequest\x1a$.recloop.modelserver.v1.RankResponseB\xf6\x01\n" +
@@ -709,7 +789,7 @@ func file_recloop_modelserver_v1_model_server_proto_rawDescGZIP() []byte {
 	return file_recloop_modelserver_v1_model_server_proto_rawDescData
 }
 
-var file_recloop_modelserver_v1_model_server_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
+var file_recloop_modelserver_v1_model_server_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
 var file_recloop_modelserver_v1_model_server_proto_goTypes = []any{
 	(*RetrieveRequest)(nil),  // 0: recloop.modelserver.v1.RetrieveRequest
 	(*RetrieveResponse)(nil), // 1: recloop.modelserver.v1.RetrieveResponse
@@ -720,6 +800,7 @@ var file_recloop_modelserver_v1_model_server_proto_goTypes = []any{
 	(*ItemCounts)(nil),       // 6: recloop.modelserver.v1.ItemCounts
 	(*RankRequest)(nil),      // 7: recloop.modelserver.v1.RankRequest
 	(*RankResponse)(nil),     // 8: recloop.modelserver.v1.RankResponse
+	(*TargetScores)(nil),     // 9: recloop.modelserver.v1.TargetScores
 }
 var file_recloop_modelserver_v1_model_server_proto_depIdxs = []int32{
 	2, // 0: recloop.modelserver.v1.RetrieveResponse.organic:type_name -> recloop.modelserver.v1.Scored
@@ -728,15 +809,16 @@ var file_recloop_modelserver_v1_model_server_proto_depIdxs = []int32{
 	6, // 3: recloop.modelserver.v1.AdCandidate.counts:type_name -> recloop.modelserver.v1.ItemCounts
 	4, // 4: recloop.modelserver.v1.RankRequest.candidates:type_name -> recloop.modelserver.v1.Candidate
 	5, // 5: recloop.modelserver.v1.RankRequest.ads:type_name -> recloop.modelserver.v1.AdCandidate
-	0, // 6: recloop.modelserver.v1.ModelServer.Retrieve:input_type -> recloop.modelserver.v1.RetrieveRequest
-	7, // 7: recloop.modelserver.v1.ModelServer.Rank:input_type -> recloop.modelserver.v1.RankRequest
-	1, // 8: recloop.modelserver.v1.ModelServer.Retrieve:output_type -> recloop.modelserver.v1.RetrieveResponse
-	8, // 9: recloop.modelserver.v1.ModelServer.Rank:output_type -> recloop.modelserver.v1.RankResponse
-	8, // [8:10] is the sub-list for method output_type
-	6, // [6:8] is the sub-list for method input_type
-	6, // [6:6] is the sub-list for extension type_name
-	6, // [6:6] is the sub-list for extension extendee
-	0, // [0:6] is the sub-list for field type_name
+	9, // 6: recloop.modelserver.v1.RankResponse.deep_scores:type_name -> recloop.modelserver.v1.TargetScores
+	0, // 7: recloop.modelserver.v1.ModelServer.Retrieve:input_type -> recloop.modelserver.v1.RetrieveRequest
+	7, // 8: recloop.modelserver.v1.ModelServer.Rank:input_type -> recloop.modelserver.v1.RankRequest
+	1, // 9: recloop.modelserver.v1.ModelServer.Retrieve:output_type -> recloop.modelserver.v1.RetrieveResponse
+	8, // 10: recloop.modelserver.v1.ModelServer.Rank:output_type -> recloop.modelserver.v1.RankResponse
+	9, // [9:11] is the sub-list for method output_type
+	7, // [7:9] is the sub-list for method input_type
+	7, // [7:7] is the sub-list for extension type_name
+	7, // [7:7] is the sub-list for extension extendee
+	0, // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_recloop_modelserver_v1_model_server_proto_init() }
@@ -751,7 +833,7 @@ func file_recloop_modelserver_v1_model_server_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_recloop_modelserver_v1_model_server_proto_rawDesc), len(file_recloop_modelserver_v1_model_server_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   9,
+			NumMessages:   10,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

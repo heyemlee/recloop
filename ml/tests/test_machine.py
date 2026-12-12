@@ -79,6 +79,20 @@ def test_does_not_measure_on_a_machine_that_stays_busy(monkeypatch):
     assert calls == []
 
 
+def test_containers_ok_waits_for_the_load_only(monkeypatch):
+    # containers at the start and throughout: measured once, recorded, not called disturbed
+    _script(monkeypatch, [["recloop-redis-1"]] * 4)
+    calls = []
+    _, rec = _quietly(lambda: calls.append(1), containers_ok=True)
+    assert len(calls) == 1 and rec["containers_ok"] and rec["quiet_start"] and not rec["disturbed"]
+    assert rec["attempts"][0]["start"]["containers"] == ["recloop-redis-1"]
+    assert rec["attempts"][0]["containers_during"] == ["recloop-redis-1"]
+    _script(monkeypatch, [["recloop-redis-1"]] * 4, load1=3.0)  # the load still counts
+    with pytest.raises(machine.NotQuiet):
+        _quietly(lambda: calls.append(1), containers_ok=True)
+    assert len(calls) == 1
+
+
 def test_docker_not_answering_counts_as_no_containers(monkeypatch):
     _script(monkeypatch, [None, None, None, None])
     _, rec = _quietly(lambda: None)
