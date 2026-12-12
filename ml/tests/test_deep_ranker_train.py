@@ -11,7 +11,7 @@ import pytest
 import torch
 from scipy.special import expit
 
-from ml.deep_ranker import baselines, prepare, synthetic, train
+from ml.deep_ranker import baselines, prepare, spark_samples, synthetic, train
 from ml.deep_ranker import kuairand as kr
 from ml.deep_ranker import metrics as mt
 from ml.deep_ranker import model as md
@@ -122,3 +122,7 @@ def test_run_refuses_predictions_of_other_rows(prepared, monkeypatch):
     monkeypatch.setattr(train, "fit", None)  # never reached
     with pytest.raises(SystemExit, match="not these rows"):
         _run(prepared, prepared / "other")
+
+
+def test_the_spark_samples_cover_the_trainers_sets():
+    assert spark_samples.SETS == train.SETS  # spark_samples cannot import train (torch)

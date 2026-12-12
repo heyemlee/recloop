@@ -123,10 +123,8 @@ def run(version: str, split: Split, prepared_root: Path = paths.KUAIRAND_PREPARE
         )
     parts, seen_u, seen_v = {}, np.empty(0, np.int64), np.empty(0, np.int64)
     train_u = train_v = None
-    standard = {}
     for name, (lo, hi) in split.ranges().items():
         t = read(prepared, "standard", lo, hi)
-        standard[name] = t
         later = name in ("valid", "test")
         parts[name] = {"from": lo, "to": hi} | describe(
             t, seen_u, seen_v, train_u if later else None, train_v if later else None

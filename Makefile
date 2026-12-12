@@ -99,7 +99,8 @@ TOOL_PKGS := github.com/bufbuild/buf/cmd/buf google.golang.org/protobuf/cmd/prot
 	clean-artifacts kind-tools kind-up kind-images kind-data deploy kind-status deploy-runs \
 	deploy-rollout deploy-hpa deploy-keda deploy-drill deploy-report deploy-smoke kind-down lint-deploy \
 	kuairand kuairand-prepare kuairand-split kuairand-baselines kuairand-report kuairand-deep \
-	kuairand-deep-report
+	kuairand-deep-report kuairand-spark kuairand-samples test-kuairand-spark kuairand-pack \
+	kuairand-kaggle kuairand-reference kuairand-scale kuairand-scale-report
 
 help: ## List targets
 	@grep -hE '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) \
@@ -184,6 +185,21 @@ kuairand-deep: ## Deep ranker ablation, seesaw, calibration -> docs/results/deep
 
 kuairand-deep-report: ## Re-render docs/results/deep_ranker_ablation.md from artifacts/deep_ranker/deep/
 	$(PY) -m ml.deep_ranker.train --report
+
+kuairand-pack: ## The two-GPU machine's arrays + their zip -> artifacts/deep_ranker/pack/<version>[.zip] (KUAIRAND=27K: ~8 min, 28 GB + 4.4 GB; needs kuairand-samples)
+	$(PY) -m ml.deep_ranker.pack --version $(KUAIRAND) --zip
+
+kuairand-kaggle: ## The Kaggle notebook: ddp_train + model.py + train.py's settings -> artifacts/deep_ranker/kaggle/kuairand_<version>.ipynb
+	$(PY) -m ml.deep_ranker.kaggle --version $(KUAIRAND)
+
+kuairand-reference: ## Stage 2's LightGBM on a fixed 10% of train -> artifacts/deep_ranker/reference/<version> (KUAIRAND=27K: one thread, ~12 GB; needs kuairand-samples)
+	$(PY) -m ml.deep_ranker.reference --version $(KUAIRAND)
+
+kuairand-scale: ## Kaggle's run (artifacts/deep_ranker/kaggle/<version>/) vs the reference, ONNX checked row by row -> docs/results/deep_ranker_scale.md (KUAIRAND=27K; needs kuairand-pack, kuairand-reference)
+	$(PY) -m ml.deep_ranker.scale --version $(KUAIRAND)
+
+kuairand-scale-report: ## Re-render docs/results/deep_ranker_scale.md from artifacts/deep_ranker/scale/
+	$(PY) -m ml.deep_ranker.scale --report
 
 ingest: migrate ## Load items (with text embeddings and simulated stock) and users into PostgreSQL
 	$(PY) -m ml.data.ingest
@@ -359,8 +375,16 @@ SPARK_IMAGE ?= recloop/spark:dev
 # It runs as the host user, so its outputs are the user's: Hadoop's login needs a name for that
 # uid, given by a one-line passwd file mounted read-only.
 SPARK_PASSWD := $(CURDIR)/.cache/spark-passwd
-SPARK_RUN = docker run --rm --network none --hostname localhost --cpus 2 --memory 4g \
-	--user $$(id -u):$$(id -g) -v "$(SPARK_PASSWD)":/etc/passwd:ro -v "$(CURDIR)":/repo $(SPARK_IMAGE)
+# Its resources: CPUs and memory (GB) of the container; the KuaiRand job (M8) also takes the
+# shuffle partitions and a host directory for shuffle, spill and its copy of the logs.
+SPARK_CPUS ?= 2
+SPARK_MEMORY ?= 4
+SPARK_PARTITIONS ?= 64
+SPARK_TMP ?= $(CURDIR)/.cache/spark-tmp
+SPARK_DOCKER = docker run --rm --network none --hostname localhost --cpus $(SPARK_CPUS) \
+	--memory $(SPARK_MEMORY)g --user $$(id -u):$$(id -g) -v "$(SPARK_PASSWD)":/etc/passwd:ro \
+	-v "$(CURDIR)":/repo
+SPARK_RUN = $(SPARK_DOCKER) $(SPARK_IMAGE)
 DAY ?= $(shell date -u +%F)
 spark-image: ## Image of the training-sample job: PySpark 4.2 (local mode) on a Temurin 21 JRE
 	docker build -q -t $(SPARK_IMAGE) -f deploy/spark.Dockerfile deploy/spark
@@ -372,6 +396,26 @@ samples: spark-image ## Training samples of DAY (UTC, default today): export eve
 
 test-samples: spark-image ## The sample job's tests, in its container (2 CPUs)
 	$(SPARK_RUN) -m pytest -q -p no:cacheprovider ml/tests/test_samples.py
+
+# KuaiRand through Spark (M8, design §24.3): what kuairand-prepare writes, for a version too big
+# for it (27K), in the sample job's image; then the time split. 27K ran with SPARK_CPUS=8
+# SPARK_MEMORY=5 SPARK_PARTITIONS=512 (that much memory free in Docker's VM): 16 min, samples 19 min.
+kuairand-spark: spark-image ## KuaiRand CSV -> Parquet + checks through Spark, then the split (KUAIRAND=27K; SPARK_CPUS, SPARK_MEMORY, SPARK_PARTITIONS, SPARK_TMP)
+	@mkdir -p "$(SPARK_TMP)"
+	$(SPARK_DOCKER) -v "$(SPARK_TMP)":/spark-tmp $(SPARK_IMAGE) -m ml.deep_ranker.spark_job \
+		--version $(KUAIRAND) --cpus $(SPARK_CPUS) --memory-gb $(SPARK_MEMORY) \
+		--partitions $(SPARK_PARTITIONS) --tmp /spark-tmp
+	$(PY) -m ml.deep_ranker.split --version $(KUAIRAND) $(SPLIT_FLAGS)
+
+# Stage 2's feature frames of every set the deep ranker reads, through Spark (27K's samples).
+kuairand-samples: spark-image ## Feature frames of every set through Spark -> .../samples (KUAIRAND=27K, SPARK_*; needs kuairand-spark)
+	@mkdir -p "$(SPARK_TMP)"
+	$(SPARK_DOCKER) -v "$(SPARK_TMP)":/spark-tmp $(SPARK_IMAGE) -m ml.deep_ranker.spark_samples \
+		--version $(KUAIRAND) --cpus $(SPARK_CPUS) --memory-gb $(SPARK_MEMORY) \
+		--partitions $(SPARK_PARTITIONS) --tmp /spark-tmp
+
+test-kuairand-spark: spark-image ## KuaiRand's Spark jobs against kuairand-prepare and features.py on synthetic data, in their container
+	$(SPARK_RUN) -m pytest -q -p no:cacheprovider ml/tests/test_kuairand_spark.py
 
 train-pctr: ## Logistic-regression pCTR on the samples (artifacts/samples/train), with and without the item CTR columns -> artifacts/models/pctr (PCTR_FLAGS: --days, --since, --label)
 	$(PY) -m ml.models.pctr $(PCTR_FLAGS)

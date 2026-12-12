@@ -32,7 +32,9 @@ write-ups in `docs/results/`.
   `nearline.md` from `artifacts/nearline/ab/` and the sample job's impressions; `make
   kuairand-baselines` writes `deep_ranker.md`, `make kuairand-report` re-renders it from
   `artifacts/deep_ranker/baselines/`; `make kuairand-deep` writes `deep_ranker_ablation.md`, `make
-  kuairand-deep-report` re-renders it from `artifacts/deep_ranker/deep/`); change the
+  kuairand-deep-report` re-renders it from `artifacts/deep_ranker/deep/`; `make kuairand-scale`
+  writes `deep_ranker_scale.md`, `make kuairand-scale-report` re-renders it from
+  `artifacts/deep_ranker/scale/`); change the
   generator, not the file. The committed `offline.md` is `make setup`, then `make paper-sasrec`,
   then `make eval` (`make setup` includes `make train-ranker`). `make eval` re-runs give the same
   bytes; `make train` runs on the CPU with fixed seeds, and two runs with the same worker / thread
@@ -127,7 +129,11 @@ ml/                         Python 3.12 uv project (own .venv); run modules from
                             ECE, NDCG@10 + user bootstrap), baselines (stage 2: historical
                             rate, LR, LightGBM per label; `make kuairand-baselines`), model
                             (the network: embeddings, DCN-v2, target attention, MMoE), train
-                            (stage 3 on MPS: ablation, seesaw, calibration; `make kuairand-deep`)
+                            (stage 3 on MPS: ablation, seesaw, calibration; `make kuairand-deep`);
+                            stage 4: spark_job / spark_samples (prepare and stage 2's frames in
+                            Spark, for 27K), pack (the trainer's arrays + zip), ddp_train (the
+                            two-GPU trainer: torch + numpy only), kaggle (its notebook), reference
+                            (LightGBM on a tenth of train), scale (the results, ONNX)
   tests/
 minionerec/                 Python 3.12 uv project (own .venv, Apple Silicon only): MiniOneRec's
                             evaluate.py + evaluate.py.patch on MPS (upstream, generate, cost);
@@ -180,7 +186,9 @@ artifacts/   (ignored) models/sasrec, models/ranker, models/pctr, bundles/<versi
              nearline/ (ab/: run.json, worker/, traffic/, served_gen.jsonl),
              deploy/ (results.json, k6 summaries, drill/),
              deep_ranker/ (ddp_check_*.json, baselines/<version>/ and deep/<version>/: eval.json,
-             predictions.parquet)
+             predictions.parquet; pack/<version>[.zip], kaggle/ (the notebook, STEPS_<version>.md,
+             <version>/: the downloaded run), reference/<version>/, scale/<version>/: eval.json,
+             ranker.onnx)
 ```
 
 ## Commands
@@ -197,6 +205,14 @@ make kuairand      # KuaiRand from Zenodo (KUAIRAND=1K | Pure | 27K): download (
 make kuairand-prepare  # KUAIRAND=1K | Pure: CSV -> Parquet by day + checks (prepare.json), then
                        # the time split (split.json) -> data/processed/kuairand/KuaiRand-<version>
 make kuairand-split    # the split again (SPLIT_FLAGS="--train-from ... --valid-from ... --test-from")
+make kuairand-spark    # KUAIRAND=27K: kuairand-prepare's output and the split through Spark, in the
+                       # sample job's image (SPARK_CPUS=8 SPARK_MEMORY=5 SPARK_PARTITIONS=512: 16 min)
+make kuairand-samples  # stage 2's feature frames of every set through Spark -> .../samples (19 min)
+make kuairand-pack     # the trainer's arrays + their zip -> artifacts/deep_ranker/pack (27K: 8 min)
+make kuairand-kaggle   # the Kaggle notebook -> artifacts/deep_ranker/kaggle/kuairand_<version>.ipynb
+make kuairand-reference  # LightGBM on a tenth of train, one thread -> artifacts/deep_ranker/reference
+make kuairand-scale    # the downloaded Kaggle run vs the reference, ONNX checked row by row ->
+                       # docs/results/deep_ranker_scale.md (kuairand-scale-report re-renders it)
 make ingest        # migrations + items (text_emb, simulated stock) / users into PostgreSQL
 make train         # SASRec grid on train/valid (CPU, ~11 min) -> artifacts/models/sasrec
 make paper-sasrec  # re-run MiniOneRec's sasrec.py on the split (~18 min; make eval picks it up)
@@ -893,3 +909,65 @@ interpreter at exit: `ORT_DISABLE_TELEMETRY=1` (Makefile, model-server image, `m
   after 40 steps); on the CPU it is. Tests: `test_deep_ranker_train.py` (padding and missing
   codes change nothing, Platt recovers a known miscalibration, a synthetic run end to end on the
   CPU whose re-run gives the same eval.json, rows that differ from stage 2's are refused).
+- Stage 4 (design §24.3, §19 2026-12-11): 27K processed and encoded on the Mac, trained on
+  Kaggle's two T4s, scored on the Mac. `spark_job.py` (`make kuairand-spark`): prepare.py's
+  output and prepare.json's checks in PySpark (the sample job's image; CPUs, memory, shuffle
+  partitions and the temporary directory are parameters); rows keep the CSVs' order (file, block
+  start, `monotonically_increasing_id`). `spark_samples.py` (`make kuairand-samples`):
+  `baselines.parts`' frames, one date file at a time (the user and video day counts first, the
+  video's partitioned by day), one Parquet file per date in row order. A column's codes are read
+  from its table, not from the frame joined so far (each join doubled the plan: heap exhausted).
+  Tests (`make test-kuairand-spark`, in the container): equal to prepare.py and features.py on
+  synthetic data with the problems written in; on real data Pure's and 1K's frames equal
+  features.py's value for value, and 27K's random log (the same CSVs as Pure's) equals
+  prepare.py's Pure output. 27K: 322,278,385 standard rows read (the README's), 2,696,809 exact
+  copies dropped; train 129,921,780, valid 21,844,946, test 32,460,025, random_valid 205,713,
+  random_test 322,152 exposures.
+- `pack.py` (`make kuairand-pack`): stage 3's `Encoder` encoding as arrays (categories int16,
+  numeric float32, labels int8, ids int32, day int16; clicks as sorted (user << 20 | day) keys
+  with their video and tag), ~141 B a row, meta.json with every array's SHA-256; `--zip`. On 1K
+  every array equals the Encoder's (19 of 112 M numeric values one float32 step apart). 27K:
+  27.8 GB, zipped 4.4 GB; 449,293 videos in the vocabulary (≥ 100 standard exposures before the
+  valid days, the others one index; design §19).
+- `ddp_train.py` (torch, numpy and model.py only: the training machine's torch): `unpack` (the
+  Dataset's zip or its files -> /tmp, every SHA-256 checked), `bench` (training steps of random
+  train rows per process), `train` (`train.fit`'s loop: in one process stage 3's fit bit for bit;
+  under DDP each process takes `np.array_split`'s share of the global batch and scales its loss
+  by its share, so the averaged gradient is the batch's; the valid log loss is summed over the
+  processes in float64; `--hours`: past that much training, every process alike, it checks once
+  more and stops with the best state). Sets are memory-mapped (the processes share the page
+  cache) and read once in order first (`Pack.warm`): a batch's random rows take a few ms from
+  the page cache, ~0.4 s from disk (27K's train arrays are 18.3 GB, more than this Mac keeps
+  cached with the stack up; the benches' "reading rows" column shows it). Two gloo processes on
+  synthetic data: the same checks and best epoch as one, predictions within 4e-7. `kaggle.py`
+  (`make kuairand-kaggle`): a notebook that writes model.py, ddp_train.py and train.py's
+  settings out, then unpacks, benches 1 and 2 GPUs at 2,048 and 4,096 rows per GPU and trains
+  MMoE (one seed) on 2 GPUs for at most 10 h (a session has 12). It runs as a saved version on
+  a private Dataset of the zip, both made with Kaggle's CLI (`kaggle datasets create`; `kaggle
+  kernels push`, accelerator `NvidiaTeslaT4` = T4 x2, internet off: no editor session);
+  `kaggle kernels output` fetches its out/ into `artifacts/deep_ranker/kaggle/<version>/`
+  (`artifacts/deep_ranker/kaggle/STEPS_<version>.md`). The pack is found under /kaggle/input
+  through symlinked directories too.
+- `reference.py` (`make kuairand-reference`): stage 2's LightGBM fit on a tenth of the train rows
+  (splitmix64 of (day << 32 | the row's position in its date file) below 0.1 x 2^64), early
+  stopping on the whole valid set; at rate 1 it is stage 2's model, prediction for prediction.
+  27K: 12,991,517 rows, 789 / 789 / 429 rounds (click, long view, like), 77 min, 13.9 GB.
+  `scale.py` (`make kuairand-scale`): the downloaded run against it on test and random_test
+  (Platt as in stage 3, paired differences, user bootstrap), the benches' throughput and
+  speedups, and ONNX: the downloaded state exported with this checkout's torch (opset 18, a
+  dynamic batch), every row of random_valid and random_test within 1e-4 of PyTorch's logits (the
+  bundle's tolerance), PyTorch's probabilities within 1e-4 of the downloaded ones (else refused).
+  The bootstrap takes 6.4 min and 4.9 GB per model and label on 27K's test set (32.5 M rows): the
+  27K run took 52 min and 13.0 GB. Tests: `test_deep_ranker_pack.py`,
+  `test_deep_ranker_ddp_train.py`, `test_deep_ranker_reference.py`, `test_deep_ranker_scale.py`.
+- The committed `deep_ranker_scale.md` (27K, 2026-12-12 UTC): the zip uploaded in 56 min (~1.2
+  MB/s; the Dataset unpacked by Kaggle into 27K/, mounted under /kaggle/input/datasets/), one
+  Kaggle run of 1 h 3 min: unpack and SHA-256 4 min, the benches, training 52 min (best check at
+  epoch 1, stopped on patience at 2), predictions 1.8 min; out/ downloaded (34 s), `make
+  kuairand-scale`. Two T4s: 1.23× / 1.54× one T4's samples/s at 2,048 / 4,096 rows per GPU, 1.07×
+  at the training's global batch of 4,096 (no NVLink: all-reducing 66 MB of gradients is ~16 of a
+  step's 44 ms). MMoE against LightGBM on a tenth of train: on test LightGBM leads on click and
+  long view (MMoE's AUC 0.003 lower, log loss 0.003-0.004 higher), MMoE leads NDCG@10 on every
+  label and AUC / GAUC on like; on random_test MMoE leads AUC, GAUC and NDCG@10 on click and long
+  view. ONNX against PyTorch
+  4.1e-05 at most; PyTorch on the CPU against Kaggle's GPU predictions 5.5e-06.

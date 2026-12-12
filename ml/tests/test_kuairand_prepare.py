@@ -83,8 +83,11 @@ def test_prepare_writes_typed_date_files_and_clean_checks(tmp_path):
     assert report["not_converted"] == list(kr.VERSIONS["1K"].files["video_statistic"])
 
 
-def test_prepare_reports_what_is_wrong_with_the_data(tmp_path):
-    raw, src = _raw(tmp_path)
+def write_problems(src) -> tuple[list[str], dict[str, int]]:
+    """Problems written into a synthetic 1K: an exact copy of the first row and a row with its
+    key but another is_click (at the end of the file), a long_view against its definition, a
+    null, a date outside the file's range, a fraction in a random exposure's duration_ms. The
+    first row and the column positions."""
     rows = _rows(src / STANDARD_LATE)
     col = {c: i for i, c in enumerate(rows[0])}
     first = rows[1]
@@ -97,6 +100,12 @@ def test_prepare_reports_what_is_wrong_with_the_data(tmp_path):
     rand = _rows(src / RANDOM_1K)
     rand[1][kr.LOG_COLUMNS.index("duration_ms")] = "1234.5"
     _write_rows(src / RANDOM_1K, rand)
+    return first, col
+
+
+def test_prepare_reports_what_is_wrong_with_the_data(tmp_path):
+    raw, src = _raw(tmp_path)
+    first, col = write_problems(src)
 
     report = prepare.run("1K", raw, tmp_path / "out")
     standard = report["logs"]["standard"]
