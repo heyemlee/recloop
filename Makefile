@@ -400,7 +400,9 @@ SPARK_PARTITIONS ?= 64
 SPARK_TMP ?= $(CURDIR)/.cache/spark-tmp
 SPARK_DOCKER = docker run --rm --network none --hostname localhost --cpus $(SPARK_CPUS) \
 	--memory $(SPARK_MEMORY)g --user $$(id -u):$$(id -g) -v "$(SPARK_PASSWD)":/etc/passwd:ro \
-	-v "$(CURDIR)":/repo
+	-v "$(CURDIR)":/repo $(SPARK_KUAIRAND_MOUNT)
+# RECLOOP_KUAIRAND_DIR outside the repo: mounted where the container's ml.paths looks for it.
+SPARK_KUAIRAND_MOUNT = $(if $(RECLOOP_KUAIRAND_DIR),-v "$(abspath $(RECLOOP_KUAIRAND_DIR))":/repo/data/raw/kuairand)
 SPARK_RUN = $(SPARK_DOCKER) $(SPARK_IMAGE)
 DAY ?= $(shell date -u +%F)
 spark-image: ## Image of the training-sample job: PySpark 4.2 (local mode) on a Temurin 21 JRE

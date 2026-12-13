@@ -35,6 +35,7 @@ import os
 import platform
 import shutil
 import statistics
+import subprocess
 import sys
 import time
 import zipfile
@@ -310,6 +311,11 @@ def environment(device: torch.device) -> dict:
             "nccl": ".".join(map(str, np.atleast_1d(torch.cuda.nccl.version()))),
             "gpus": [torch.cuda.get_device_name(i) for i in range(torch.cuda.device_count())],
         }
+        try:  # the driver: torch does not report it
+            q = subprocess.run(["nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"], capture_output=True, text=True, timeout=30)  # fmt: skip
+            env["driver"] = q.stdout.split()[0] if q.returncode == 0 and q.stdout.split() else None
+        except (OSError, subprocess.SubprocessError):
+            env["driver"] = None
     return env
 
 

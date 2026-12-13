@@ -244,6 +244,7 @@ def run(
         "settings": settings,
         "lgb_params": LGB_PARAMS,
         "results": results,
+        "overlap": json.loads((prepared / "prepare.json").read_text()).get("overlap"),
         "seconds": round(time.monotonic() - t0, 1),
     }
     (out / "eval.json").write_text(json.dumps(report, indent=1) + "\n")
@@ -311,6 +312,21 @@ def _version_section(e: dict) -> list[str]:
             + " | ".join(f"{rates[name][label]:.1%}" for label in kr.LABELS)
             + " |"
         )
+    if o := e.get("overlap"):
+        lines += [
+            "",
+            f"Random exposures also in the standard log (prepare.json, all days): "
+            f"{o['same_key']:,} of {o['random_rows']:,} with the same user, video and time; "
+            f"{o['same_user_video']:,} with the same user and video "
+            f"({o['same_user_video_before']:,} shown in the standard log before).",
+        ]
+    if e["version"] == "1K":
+        lines += [
+            "",
+            f"The random test set of 1K is small ({rows['random_test']:,} exposures, design "
+            "§24.2): its numbers are reported as they are, the conclusions wait for 27K "
+            "(`deep_ranker_scale.md`).",
+        ]
     s = e["settings"]
     lines += [
         "",
@@ -377,8 +393,14 @@ def render(evals: list[dict]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def write_report(out: Path = OUT, report: Path = REPORT) -> None:
+def write_report(
+    out: Path = OUT, report: Path = REPORT, prepared_root: Path = paths.KUAIRAND_PREPARED
+) -> None:
     evals = [json.loads((out / v / "eval.json").read_text()) for v in kr.VERSIONS if (out / v / "eval.json").exists()]  # fmt: skip
+    for e in evals:  # eval.json written before it carried the overlap: prepare.json's
+        pj = prepared_root / kr.VERSIONS[e["version"]].directory / "prepare.json"
+        if "overlap" not in e and pj.exists():
+            e["overlap"] = json.loads(pj.read_text()).get("overlap")
     if not evals:
         raise SystemExit(f"no eval.json under {out}: run `make kuairand-baselines` first")
     report.write_text(render(evals))

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import time
 import warnings
 from pathlib import Path
@@ -99,6 +100,14 @@ def check(model: md.Ranker, pack: dt.Pack, path: Path, downloaded: dict[str, np.
     return out
 
 
+def kaggle_driver(run_dir: Path) -> str | None:
+    """The driver version nvidia-smi printed in the notebook's log, if it was downloaded."""
+    for f in sorted(run_dir.glob("*.log")) + sorted(run_dir.glob("*.ipynb")):
+        if m := re.search(r"Driver Version: ([0-9.]+)", f.read_text(errors="replace")):
+            return m.group(1)
+    return None
+
+
 def run(
     version: str,
     kaggle_root: Path = KAGGLE,
@@ -119,6 +128,10 @@ def run(
     if not list(k.glob("bench_*.json")):
         raise SystemExit(f"no bench_*.json in {k}: download the notebook's out/ into it")
     log = json.loads((k / "train" / "train.json").read_text())
+    if not log["environment"].get("driver") and (driver := kaggle_driver(k)):
+        log["environment"]["driver"] = (
+            driver  # a run before train.json carried it: nvidia-smi's output in the log
+        )
     pack = dt.Pack(pack_root / version, torch.device("cpu"))
     if log["sizes"] != pack.meta["sizes"] or log["settings"]["tasks"] != list(TASKS):
         raise SystemExit(f"{k}: trained on another pack or other tasks than {pack.root}")
@@ -266,7 +279,9 @@ def _version_section(e: dict) -> list[str]:
         "### Throughput",
         "",
         f"Kaggle, {' + '.join(env.get('gpus', [env['device']]))}; "
-        + ", ".join(f"{k} {env[k]}" for k in ("torch", "cuda", "nccl", "python") if k in env)
+        + ", ".join(
+            f"{k} {env[k]}" for k in ("driver", "torch", "cuda", "nccl", "python") if env.get(k)
+        )
         + f", {env['cpus']} CPUs. Training steps on random train rows (`ddp_train.py bench`): "
         f"the median of {len(b0['windows'])} windows of {b0['steps']} steps after "
         f"{b0['warmup']} warm-up steps; with two GPUs, samples/s counts both and DDP "
