@@ -18,7 +18,7 @@ The vocabulary: 449,293 of the 32,038,725 videos, those with at least 100 standa
 
 ### Throughput
 
-Kaggle, Tesla T4 + Tesla T4; torch 2.11.0+cu130, cuda 13.0, nccl 2.28.9, python 3.13.16, 4 CPUs. Training steps on random train rows (`ddp_train.py bench`): the median of 3 windows of 300 steps after 30 warm-up steps; with two GPUs, samples/s counts both and DDP all-reduces the gradients every step.
+Kaggle, Tesla T4 + Tesla T4; driver 580.178.04, torch 2.11.0+cu130, cuda 13.0, nccl 2.28.9, python 3.13.16, 4 CPUs. Training steps on random train rows (`ddp_train.py bench`): the median of 3 windows of 300 steps after 30 warm-up steps; with two GPUs, samples/s counts both and DDP all-reduces the gradients every step.
 
 | GPUs | Rows per GPU | Global batch | Samples/s | ms per step | Reading rows, ms per step | Peak memory per GPU | Speedup over 1 GPU |
 |---|---|---|---|---|---|---|---|

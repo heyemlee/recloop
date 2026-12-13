@@ -18,6 +18,10 @@ Metrics (`ml/deep_ranker/metrics.py`): AUC; GAUC, the users' AUCs weighted by th
 | test (standard exposures) | 05-06 .. 05-08 | 1,190,769 | 37.6% | 26.0% | 1.7% |
 | random_test (random exposures) | 05-06 .. 05-08 | 12,399 | 18.2% | 8.4% | 0.5% |
 
+Random exposures also in the standard log (prepare.json, all days): 0 of 43,028 with the same user, video and time; 28 with the same user and video (28 shown in the standard log before).
+
+The random test set of 1K is small (12,399 exposures, design §24.2): its numbers are reported as they are, the conclusions wait for 27K (`deep_ranker_scale.md`).
+
 Settings chosen on valid by log loss:
 
 | Label | Historical rate: a, b | Logistic regression: C | LightGBM: rounds |
