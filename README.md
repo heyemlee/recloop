@@ -4,7 +4,7 @@
 
 **A recommendation and ad serving system that runs on one laptop.**
 
-RecLoop combines a Go API and Python ranking models to personalize an office supply store. It auctions sponsored slots, bills each eligible click once and checks the shopping assistant’s suggestions against the catalog.
+RecLoop combines a Go API and Python ranking models to personalize an office supply store. It auctions sponsored slots, bills each eligible click once and checks the shopping assistant’s suggestions against the catalog. Shopper events flow back into training, and new models roll out after validation and a canary.
 
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?style=flat-square&logo=go&logoColor=white)](serving/go.mod)
 [![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white)](ml/pyproject.toml)
@@ -15,14 +15,14 @@ RecLoop combines a Go API and Python ranking models to personalize an office sup
 [![Kubernetes](https://img.shields.io/badge/Kubernetes-kind_%2B_Helm-326CE5?style=flat-square&logo=kubernetes&logoColor=white)](deploy/helm)
 [![CI](https://github.com/heyemlee/recloop/actions/workflows/ci.yml/badge.svg)](https://github.com/heyemlee/recloop/actions/workflows/ci.yml)
 
-[Key results](#key-results) · [Architecture](#architecture) · [Tech stack](#tech-stack) · [Quick start](#quick-start) · [Docs](#docs)
+[Key results](#key-results) · [Architecture](#architecture) · [Core design](#core-design) · [Tech stack](#tech-stack) · [Quick start](#quick-start) · [Docs](#docs) · [中文](README.zh-CN.md)
 
 </div>
 
 <p align="center">
   <img src="docs/demo.webp" width="960" alt="Switching shoppers changes the feed. Debug shows how each product ranked. The assistant finds three compatible Canon PIXMA MG3620 cartridges under $25." />
   <br>
-  <sub>Switch shoppers to see the feed change. Turn on Debug to see why each item ranked. Demo plays at increased speed.</sub>
+  <sub>Switch shoppers to see the feed change. Turn on Debug to see why each item ranked.</sub>
 </p>
 
 ## Key results
@@ -49,6 +49,17 @@ The store uses simulated shoppers, advertisers, bids and budgets.
 - **Teal · Click.** [Redpanda consumers](docs/adr/0003-when-to-add-a-message-queue.md) update Redis and persist events in PostgreSQL. Billing verifies the signed price, then deduplicates charges by impression within a PostgreSQL transaction.
 - **Violet · Training.** Spark builds samples from events. The Go API and Python model server validate each bundle before a 5% canary and full rollout.
 
+## Core design
+
+- **Retrieval.** The home feed queries SASRec (with FAISS search), ItemCF and a popularity list in parallel, while item pages use ItemCF and bge text embeddings in pgvector. Weighted RRF (k = 60) fuses the lists. MiniOneRec adds generative retrieval: beam search over semantic IDs, constrained by a prefix tree and run ahead of time by a nearline worker.
+- **Ranking.** LightGBM LambdaRank ranks candidates on 10 features (each source’s score and rank, popularity, price bucket and category overlap) and runs online as an ONNX model. The deep ranker combines DIN target attention with DCN-v2 feature crosses. On KuaiRand, MMoE predicts clicks, long views and likes together, with Platt calibration.
+- **Ad auction.** Ads are ranked by eCPM = bid × pCTR and priced by generalized second price (GSP). pCTR comes from a logistic regression whose features include each item’s recent click-through rate. Before serving an ad, the API checks a budget safety margin, pacing and frequency caps, and signs the price into an HS256 token.
+- **Exactly-once billing.** Each charge is deduplicated by click event ID and impression ID and written in one PostgreSQL transaction, capped at the daily budget. Lua scripts update the Redis spend counters atomically, and reconciliation checks them against the ledger every minute. Property tests cover duplicate, forged and late clicks as well as crashes.
+- **Latency budget and fallbacks.** The 100 ms budget is split across stages, with circuit breakers in front of the model server and text retrieval. When a dependency times out or fails, the remaining sources or popular items fill the feed, and degraded results are never cached.
+- **Experiments and releases.** Each experiment layer assigns users to buckets by a hash of their ID. Comparisons start with a sample ratio mismatch (SRM) check and report user-level bootstrap confidence intervals. Model bundles move through validation, a 5% canary and full rollout, and can roll back to the previous version within 30 minutes.
+- **Training samples.** PySpark joins impressions to clicks within 30 minutes to label them, then downsamples and reweights the negatives to train the next pCTR model.
+- **Shopping assistant.** Claude parses each request into structured output, and BM25 and vector search are fused with RRF. Code verifies prices, stock, categories and device compatibility; the model never picks or orders items.
+
 ## Tech stack
 
 | Component | Technologies | Source |
@@ -56,9 +67,9 @@ The store uses simulated shoppers, advertisers, bids and budgets.
 | Serving and events | Go · gRPC · Redpanda · Redis Lua · PostgreSQL | [serving](serving/) |
 | Retrieval and ranking | SASRec · FAISS · ItemCF · LightGBM · ONNX Runtime | [model_server](model_server/) · [ml](ml/) |
 | Training and generation | PySpark · PyTorch DDP · DCN-v2 · DIN · MMoE · Qwen2.5 | [deep_ranker](ml/deep_ranker/) · [minionerec](minionerec/) |
-| Store and assistant | Next.js · React · FastAPI · BM25 · pgvector | [web](web/) · [agent](agent/) |
-| Deployment and monitoring | Docker Compose · kind · Helm · KEDA · Prometheus · OpenTelemetry | [deploy](deploy/) · [kube](kube/) |
-| Testing | Playwright · k6 · Toxiproxy | [sim](sim/) · [loadtest](loadtest/) |
+| Store and assistant | Next.js · React · FastAPI · Claude API · BM25 · pgvector | [web](web/) · [agent](agent/) |
+| Deployment and monitoring | Docker Compose · kind · Helm · KEDA · Prometheus · Grafana · OpenTelemetry · Jaeger | [deploy](deploy/) · [kube](kube/) |
+| Testing | Property tests (rapid) · Traffic simulator · k6 · Toxiproxy · Playwright | [billing](serving/internal/billing/) · [sim](sim/) · [loadtest](loadtest/) · [e2e](web/e2e/) |
 
 ## Quick start
 
