@@ -2,11 +2,20 @@ import { expect, test } from "@playwright/test";
 
 // Run against the web app alone. Keep model variants and failures deterministic and
 // never deliver a real event or sponsored click while testing the explanation drawer.
+// A 1x1 PNG stands in for a listing photo (Chrome under Playwright does not load
+// /favicon.ico as an <img>).
+const PHOTO = "/listing-photo.png";
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "base64",
+);
+
 for (const width of [390, 1440]) {
   test(`store and explorer share one feed at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     const requests: URL[] = [];
     const events: { type: string }[] = [];
+    await page.route(`**${PHOTO}`, (route) => route.fulfill({ contentType: "image/png", body: PNG }));
     await page.route("**/api/v1/events", async (route) => {
       events.push(...route.request().postDataJSON().events);
       await route.fulfill({ status: 202, json: {} });
@@ -30,7 +39,7 @@ for (const width of [390, 1440]) {
       const first = {
         item_id: 7,
         position: 1,
-        item: { title: "Corded Phone", price_cents: 150, image_url: "/favicon.ico" },
+        item: { title: "Corded Phone", price_cents: 150, image_url: PHOTO },
         slot: "organic",
         source: "itemcf",
         score: fault ? 0.016 : -0.31,
@@ -53,7 +62,7 @@ for (const width of [390, 1440]) {
                 {
                   ...first,
                   position: 2,
-                  item: { title: "Corded phone stand", price_cents: 275, image_url: "/favicon.ico" },
+                  item: { title: "Corded phone stand", price_cents: 275, image_url: PHOTO },
                   item_id: 8,
                   impression_id: `${id}-2`,
                   source: "backfill",
@@ -126,7 +135,7 @@ for (const width of [390, 1440]) {
     await expect(page.getByTestId("sponsored-label")).toBeVisible();
     await expect(button("Use illustrative photos")).toHaveCount(0);
     await expect(tiles.first().locator("img")).toHaveAttribute("src", "/studio/duo.webp");
-    await expect(tiles.nth(1).locator("img")).toHaveAttribute("src", "/favicon.ico");
+    await expect(tiles.nth(1).locator("img")).toHaveAttribute("src", PHOTO);
     await expect(tiles.nth(2).locator("img")).toHaveAttribute("src", "/studio/index-cards.webp");
     await expect(tiles.first()).toContainText("Corded Phone");
     await expect(tiles.first()).toContainText("$1.50");
