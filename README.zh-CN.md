@@ -15,15 +15,25 @@ RecLoop 用 Go API 和 Python 排序模型为办公用品商城提供个性化�
 [![Kubernetes](https://img.shields.io/badge/Kubernetes-kind_%2B_Helm-326CE5?style=flat-square&logo=kubernetes&logoColor=white)](deploy/helm)
 [![CI](https://github.com/heyemlee/recloop/actions/workflows/ci.yml/badge.svg)](https://github.com/heyemlee/recloop/actions/workflows/ci.yml)
 
-[关键结果](#关键结果) · [系统架构](#系统架构) · [核心设计](#核心设计) · [技术栈](#技术栈) · [快速启动](#快速启动) · [项目文档](#项目文档) · [English](README.md)
+[系统架构](#系统架构) · [关键结果](#关键结果) · [核心设计](#核心设计) · [技术栈](#技术栈) · [快速启动](#快速启动) · [项目文档](#项目文档) · [English](README.md)
 
 </div>
 
 <p align="center">
-  <img src="docs/demo.webp" width="960" alt="切换用户后，推荐商品随之变化。Show Insights 展示请求流水线的各个阶段，以及每件商品的召回来源和 LightGBM 分数。导购助手找到了三款低于 25 美元、适配 Canon PIXMA MG3620 的墨盒。" />
+  <img src="docs/demo.webp" width="960" alt="切换用户后，首页推荐随之变化。Show Insights 展示召回耗时、LightGBM 排序、用户历史和实验分组。演示随后展示单品得分、pgvector 相似商品检索、导购对墨盒兼容性和预算的核验，以及示例广告报表中实际与预测点击率的对比。" />
   <br>
-  <sub>切换用户，对比推荐结果。打开 Show Insights，查看每件商品的排名依据。</sub>
+  <sub>20 秒 · 1.5 倍速 · 用 Show Insights 查看推荐排序和导购筛选过程，再对比示例广告报表中的实际与预测点击率。</sub>
 </p>
+
+## 系统架构
+
+<p align="center">
+  <img src="docs/architecture.svg" width="900" alt="Go API 通过 gRPC 调用 Python 模型服务。Redpanda 将点击事件分发给用户状态、日志和计费服务。Spark 从日志生成下一版模型的训练样本。" />
+</p>
+
+- **蓝色 · 推荐请求**　[Go API](docs/adr/0001-go-online-layer.md) 并行调用 SASRec、ItemCF 和热门商品三路召回。召回、融合、排序和广告二价竞拍共用 100 毫秒的时间预算。
+- **青绿色 · 点击事件**　[Redpanda 消费者](docs/adr/0003-when-to-add-a-message-queue.md) 更新 Redis 中的用户状态，将事件写入 PostgreSQL。计费服务验证价格签名后，在数据库事务中按曝光 ID 对扣费去重。
+- **紫色 · 模型训练**　Spark 从日志拼接训练样本。Go API 和 Python 模型服务校验模型包后，先向 5% 的用户灰度发布，再全量上线。
 
 ## 关键结果
 
@@ -38,16 +48,6 @@ RecLoop 用 Go API 和 Python 排序模型为办公用品商城提供个性化�
 | [深度排序](docs/results/deep_ranker_report.md) | 多任务训练使用两块 T4 和 **1.3 亿条 KuaiRand 曝光记录**。商城的单任务版本比 LambdaRank 的离线 NDCG@10 **高 0.0036**，[模拟 A/B 测试](docs/results/ab_deep.md)中点击率无显著差异。 |
 | [模型发布](docs/results/release.md) | 从发起回滚到旧版模型再次返回首个页面，耗时 **61 毫秒**。三次 [Kubernetes 滚动更新](docs/results/deploy.md)期间，**67,482 个请求中有 1 个失败**。 |
 | [导购助手](docs/results/agent.md) | 使用 Claude 解析 **150 条测试请求**，程序核对价格、库存和兼容性。展示的 428 项推荐均满足对应的标注约束。 |
-
-## 系统架构
-
-<p align="center">
-  <img src="docs/architecture.svg" width="900" alt="Go API 通过 gRPC 调用 Python 模型服务。Redpanda 将点击事件分发给用户状态、日志和计费服务。Spark 从日志生成下一版模型的训练样本。" />
-</p>
-
-- **蓝色 · 推荐请求**　[Go API](docs/adr/0001-go-online-layer.md) 并行调用 SASRec、ItemCF 和热门商品三路召回。召回、融合、排序和广告二价竞拍共用 100 毫秒的时间预算。
-- **青绿色 · 点击事件**　[Redpanda 消费者](docs/adr/0003-when-to-add-a-message-queue.md) 更新 Redis 中的用户状态，将事件写入 PostgreSQL。计费服务验证价格签名后，在数据库事务中按曝光 ID 对扣费去重。
-- **紫色 · 模型训练**　Spark 从日志拼接训练样本。Go API 和 Python 模型服务校验模型包后，先向 5% 的用户灰度发布，再全量上线。
 
 ## 核心设计
 

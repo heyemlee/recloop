@@ -15,15 +15,27 @@ RecLoop combines a Go API and Python ranking models to personalize an office sup
 [![Kubernetes](https://img.shields.io/badge/Kubernetes-kind_%2B_Helm-326CE5?style=flat-square&logo=kubernetes&logoColor=white)](deploy/helm)
 [![CI](https://github.com/heyemlee/recloop/actions/workflows/ci.yml/badge.svg)](https://github.com/heyemlee/recloop/actions/workflows/ci.yml)
 
-[Key results](#key-results) · [Architecture](#architecture) · [Core design](#core-design) · [Tech stack](#tech-stack) · [Quick start](#quick-start) · [Docs](#docs) · [中文](README.zh-CN.md)
+[Architecture](#architecture) · [Key results](#key-results) · [Core design](#core-design) · [Tech stack](#tech-stack) · [Quick start](#quick-start) · [Docs](#docs) · [中文](README.zh-CN.md)
 
 </div>
 
 <p align="center">
-  <img src="docs/demo.webp" width="960" alt="Switching shoppers changes the feed. Show Insights breaks the request into pipeline stages and shows each product's sources and LightGBM score. The assistant finds three compatible Canon PIXMA MG3620 cartridges under $25." />
+  <img src="docs/demo.webp" width="960" alt="Switching shoppers changes the home feed. Show Insights reveals retrieval times, LightGBM ranking, shopper history and experiment assignments. The demo traces a product’s score, finds similar items with pgvector, checks ink compatibility and budget, then compares actual and predicted click-through rates in a sample ad report." />
   <br>
-  <sub>Switch shoppers to compare feeds. Turn on Show Insights to inspect each recommendation.</sub>
+  <sub>20s at 1.5× · Show Insights reveals how products are ranked and filtered. A sample ad report compares actual and predicted CTR.</sub>
 </p>
+
+## Architecture
+
+Every click updates the shopper’s history for the **next recommendation** and can help train the **next ad model**.
+
+<p align="center">
+  <img src="docs/architecture.svg" width="960" alt="The Go API and Python model server build the feed. Redpanda consumers update Redis for the next request, log events for model training and record ad charges in a separate ledger. The new model bundle returns to serving after a 5% canary." />
+</p>
+
+- **Online serving.** The [Go API](docs/adr/0001-go-online-layer.md) calls the Python model server over gRPC for FAISS retrieval and ONNX inference. Ranking, filtering and the ad auction share the same **100 ms** request budget.
+- **Real-time feedback.** When a shopper clicks a notebook, a [Redpanda consumer](docs/adr/0003-when-to-add-a-message-queue.md) updates their Redis history. The next feed can show related products while excluding that notebook for 24 hours. A separate [billing service](docs/results/billing.md) charges each eligible ad click once.
+- **Offline learning.** PySpark matches clicks to impressions in the PostgreSQL event log to build training samples for the [ad click model](docs/results/pctr.md). After validation and a [5% canary](docs/results/release.md), the new model scores ads in future auctions.
 
 ## Key results
 
@@ -38,18 +50,6 @@ The store uses simulated shoppers, advertisers, bids and budgets.
 | [Deep ranking](docs/results/deep_ranker_report.md) | Multi-task training used **130M KuaiRand impressions** and two T4 GPUs. The store’s single-task model gained **0.0036 NDCG@10** over LambdaRank offline. The [simulated A/B test](docs/results/ab_deep.md) found no significant CTR change. |
 | [Releases](docs/results/release.md) | The restored model served its first page **61 ms** after the rollback request. Across three [Kubernetes rolling updates](docs/results/deploy.md), **1 of 67,482** requests failed. |
 | [Shopping assistant](docs/results/agent.md) | With Claude parsing **150 test prompts**, all 428 recommendations met the annotated constraints. Code verifies prices, stock and compatibility. |
-
-## Architecture
-
-Every click updates the shopper’s history for the **next recommendation** and can help train the **next ad model**.
-
-<p align="center">
-  <img src="docs/architecture.svg" width="960" alt="The Go API and Python model server build the feed. Redpanda consumers update Redis for the next request, log events for model training and record ad charges in a separate ledger. The new model bundle returns to serving after a 5% canary." />
-</p>
-
-- **Online serving.** The [Go API](docs/adr/0001-go-online-layer.md) calls the Python model server over gRPC for FAISS retrieval and ONNX inference. Ranking, filtering and the ad auction share the same **100 ms** request budget.
-- **Real-time feedback.** When a shopper clicks a notebook, a [Redpanda consumer](docs/adr/0003-when-to-add-a-message-queue.md) updates their Redis history. The next feed can show related products while excluding that notebook for 24 hours. A separate [billing service](docs/results/billing.md) charges each eligible ad click once.
-- **Offline learning.** PySpark matches clicks to impressions in the PostgreSQL event log to build training samples for the [ad click model](docs/results/pctr.md). After validation and a [5% canary](docs/results/release.md), the new model scores ads in future auctions.
 
 ## Core design
 
