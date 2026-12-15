@@ -35,6 +35,10 @@ node_modules/
 # Kept locally, never committed: other coding agents' copy of the project instructions
 /AGENTS.md
 
+# Kept locally, never committed: the macOS launcher and image-generation drafts
+/Start-RecLoop.command
+/generated_images/
+
 # Claude Code: everything under .claude/ is local except explicitly shared project config
 /.claude/*
 !/.claude/settings.json

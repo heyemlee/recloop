@@ -20,9 +20,9 @@ RecLoop combines a Go API and Python ranking models to personalize an office sup
 </div>
 
 <p align="center">
-  <img src="docs/demo.webp" width="960" alt="Switching shoppers changes the feed. Debug shows how each product ranked. The assistant finds three compatible Canon PIXMA MG3620 cartridges under $25." />
+  <img src="docs/demo.webp" width="960" alt="Switching shoppers changes the feed. Show Insights breaks the request into pipeline stages and shows each product's sources and LightGBM score. The assistant finds three compatible Canon PIXMA MG3620 cartridges under $25." />
   <br>
-  <sub>Switch shoppers to compare feeds. Turn on Show Insights (Debug in the recording) to inspect each recommendation.</sub>
+  <sub>Switch shoppers to compare feeds. Turn on Show Insights to inspect each recommendation.</sub>
 </p>
 
 ## Key results
