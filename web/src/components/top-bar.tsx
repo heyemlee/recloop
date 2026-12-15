@@ -1,62 +1,25 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useState } from "react";
 
 import { useUser } from "@/lib/user";
-import { cn } from "@/lib/utils";
 
 import { AskBar } from "./ask-bar";
-import { PulseIcon, StoreIcon, UserIcon } from "./icons";
 import { MainNavigation } from "./main-navigation";
+import { Switch } from "./ui/switch";
 
-/** Both modes inspect the same feed. Only Explorer exposes raw user IDs. */
-function Controls() {
-  const { userId, setUserId, debug, setDebug } = useUser();
-  const [custom, setCustom] = useState("");
+function InsightsToggle() {
+  const { debug, setDebug } = useUser();
   return (
-    <div className="flex max-w-full flex-wrap-reverse items-center justify-center gap-2 max-lg:w-full max-lg:border-t max-lg:py-2 sm:gap-3 lg:ml-auto lg:justify-end">
-      {debug && (
-        <form
-          className="flex h-10 items-center gap-1.5 rounded-full border bg-card px-3 text-sm focus-within:border-ring"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (/^\d+$/.test(custom) && Number.isSafeInteger(Number(custom))) setUserId(Number(custom));
-            setCustom("");
-          }}
-        >
-          <UserIcon className="size-4 text-muted-foreground" />
-          <input
-            className="w-20 outline-none placeholder:text-foreground"
-            inputMode="numeric"
-            placeholder={userId === null ? "user id" : `user ${userId}`}
-            value={custom}
-            onChange={(e) => setCustom(e.target.value)}
-            aria-label="Switch to user id"
-          />
-        </form>
-      )}
-      <div role="group" aria-label="View mode" className="flex rounded-full bg-muted p-1">
-        {[
-          { name: "Storefront", inspect: false, Icon: StoreIcon },
-          { name: "System Explorer", inspect: true, Icon: PulseIcon },
-        ].map(({ name, inspect, Icon }) => (
-          <button
-            key={name}
-            type="button"
-            aria-pressed={debug === inspect}
-            onClick={() => setDebug(inspect)}
-            className={cn(
-              "flex h-9 cursor-pointer items-center gap-1.5 rounded-full px-2 text-xs font-medium transition-colors focus-visible:outline-2 min-[410px]:px-3 sm:px-3.5 sm:text-[13px]",
-              debug === inspect
-                ? "bg-primary text-primary-foreground"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            <Icon className="hidden size-4 sm:block" /> {name}
-          </button>
-        ))}
-      </div>
+    <div className="flex flex-1 justify-end">
+      <label className="flex h-11 cursor-pointer items-center gap-2 text-[13px] font-medium text-muted-foreground hover:text-foreground has-checked:text-brand max-[430px]:text-xs sm:gap-2.5 sm:text-sm">
+        <span className="text-right">Show Insights</span>
+        <Switch
+          checked={debug}
+          onCheckedChange={setDebug}
+          className="after:-inset-x-2 data-checked:bg-brand data-unchecked:bg-muted-foreground/75"
+        />
+      </label>
     </div>
   );
 }
@@ -64,13 +27,13 @@ function Controls() {
 export function TopBar() {
   const pathname = usePathname();
   const item = pathname.startsWith("/items/");
-  const store = pathname === "/" || item || pathname === "/chat";
+  const assistant = pathname === "/chat" && process.env.NEXT_PUBLIC_CHAT_BACKEND !== "off";
   return (
     <>
       <header className="sticky top-0 z-20 border-b bg-card/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-[1248px] flex-wrap items-center gap-x-4 px-4 sm:px-6">
+        <div className="mx-auto flex max-w-[1248px] flex-wrap items-center gap-x-3 px-4 max-[430px]:gap-x-2 max-[430px]:px-2 sm:gap-x-4 sm:px-6">
           <MainNavigation pathname={pathname} />
-          {store && <Controls />}
+          {(pathname === "/" || item || assistant) && <InsightsToggle />}
         </div>
       </header>
       {item && (

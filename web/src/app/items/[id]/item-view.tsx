@@ -128,7 +128,7 @@ export function ItemView() {
           </div>
         </article>
       )}
-      <RecFeed surface="item" itemId={itemId} limit={10} title="Similar items" />
+      <RecFeed surface="item" itemId={itemId} currentItem={item} limit={10} title="Similar items" />
     </main>
   );
 }

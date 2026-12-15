@@ -3,7 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
-import { ChatItemCard } from "@/components/chat-card";
+import { ChatItems } from "@/components/chat-card";
+import { DebugShopper } from "@/components/debug-shopper";
 import { ArrowUpIcon, ArrowUpRightIcon, SparkIcon } from "@/components/icons";
 import { STAGE_LABEL, streamChat, type ChatCard, type ChatDone, type ChatReply } from "@/lib/chat";
 import { newEvent, sendNow } from "@/lib/events";
@@ -220,23 +221,7 @@ export default function ChatPage() {
                 ))}
                 {(t.reply.items.length > 0 || t.reply.sponsored) && (
                   <div className="grid gap-3 sm:grid-cols-2">
-                    {t.reply.items.map((c) => (
-                      <ChatItemCard
-                        key={c.impression_id}
-                        card={c}
-                        userId={t.userId}
-                        debug={debug}
-                        onOpen={(card) => open(t, card)}
-                      />
-                    ))}
-                    {t.reply.sponsored && (
-                      <ChatItemCard
-                        card={t.reply.sponsored}
-                        userId={t.userId}
-                        debug={debug}
-                        onOpen={(card) => open(t, card)}
-                      />
-                    )}
+                    <ChatItems reply={t.reply} userId={t.userId} debug={debug} onOpen={(card) => open(t, card)} />
                   </div>
                 )}
                 {t.reply.footer.map((line, i) => (
@@ -257,6 +242,11 @@ export default function ChatPage() {
           !empty && "sticky bottom-0 -mx-2 bg-linear-to-t from-background from-70% to-transparent px-2 pt-4 pb-4",
         )}
       >
+        {debug && (
+          <div className="mb-3 flex justify-center">
+            <DebugShopper />
+          </div>
+        )}
         <form
           className="flex h-16 items-center gap-3 rounded-full border border-input bg-card py-2 pr-2 pl-6 shadow-float focus-within:border-brand focus-within:ring-4 focus-within:ring-brand/10"
           onSubmit={(e) => {

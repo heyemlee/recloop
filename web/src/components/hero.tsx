@@ -5,7 +5,6 @@ import { useMemo } from "react";
 
 import { formatPrice } from "@/lib/api";
 import { cutoutOf, useCutoutsJudged } from "@/lib/cutout";
-import { productPhoto } from "@/lib/product-photo";
 import type { RecItem } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -24,7 +23,8 @@ function open(e: React.MouseEvent, rec: RecItem, onOpen: (rec: RecItem) => void)
   onOpen(rec);
 }
 
-function SideCard({ rec, side, onOpen }: { rec: RecItem; side: "left" | "right"; onOpen: (rec: RecItem) => void }) {
+function SideCard({ photo, side, onOpen }: { photo: Photo; side: "left" | "right"; onOpen: (rec: RecItem) => void }) {
+  const { rec, sources } = photo;
   return (
     <Link
       href={`/items/${rec.item_id}`}
@@ -41,6 +41,7 @@ function SideCard({ rec, side, onOpen }: { rec: RecItem; side: "left" | "right";
       <span className="relative block aspect-square rounded-[16px] bg-muted">
         <ProductImage
           item={rec.item}
+          sources={sources}
           className="absolute inset-3 size-[calc(100%-1.5rem)] object-contain mix-blend-multiply"
         />
       </span>
@@ -60,15 +61,15 @@ function Scene({
   onOpen,
 }: {
   cutouts: Photo[];
-  left?: RecItem;
-  right?: RecItem;
+  left?: Photo;
+  right?: Photo;
   late: boolean;
   onOpen: (rec: RecItem) => void;
 }) {
   return (
     <div className={cn("rl-scene", late && "rl-scene-late")}>
-      {left && <SideCard rec={left} side="left" onOpen={onOpen} />}
-      {cutouts.map(({ rec, url }, i) => {
+      {left && <SideCard photo={left} side="left" onOpen={onOpen} />}
+      {cutouts.map(({ rec, url, sources }, i) => {
         const c = CUTOUTS[i];
         return (
           <Link
@@ -82,18 +83,19 @@ function Scene({
             {/* The slot keeps its place and its soft edge; a small product is enlarged inside it. */}
             <ProductImage
               item={rec.item}
+              sources={sources}
               style={{ scale: cutoutOf(url).zoom }}
               className="size-full object-contain p-6"
             />
           </Link>
         );
       })}
-      {right && <SideCard rec={right} side="right" onOpen={onOpen} />}
+      {right && <SideCard photo={right} side="right" onOpen={onOpen} />}
     </div>
   );
 }
 
-type Photo = { rec: RecItem; url: string };
+type Photo = { rec: RecItem; url: string; sources: string[] };
 const byPosition = (a: Photo, b: Photo) => a.rec.position - b.rec.position;
 
 /**
@@ -119,8 +121,8 @@ function cast(recs: Photo[]) {
     .slice(0, 2 * scenes);
   return Array.from({ length: scenes }, (_, s) => ({
     cutouts: cutouts.slice(s * PER_SCENE, (s + 1) * PER_SCENE).sort(byPosition),
-    left: cards.length >= 2 * (s + 1) ? cards[2 * s].rec : undefined,
-    right: cards.length >= 2 * (s + 1) ? cards[2 * s + 1].rec : undefined,
+    left: cards.length >= 2 * (s + 1) ? cards[2 * s] : undefined,
+    right: cards.length >= 2 * (s + 1) ? cards[2 * s + 1] : undefined,
   }));
 }
 
@@ -131,19 +133,16 @@ function cast(recs: Photo[]) {
  * opening an item is the same click as on its tile. The hero reports no impressions of its
  * own: the tiles do. It stays empty for the moment the photos are being judged.
  */
-export function Hero({ items, onOpen }: { items: RecItem[]; onOpen: (rec: RecItem) => void }) {
+export function Hero({ items, photos, onOpen }: { items: RecItem[]; photos: string[][]; onOpen: (rec: RecItem) => void }) {
   const recs = useMemo(() => {
-    // Repeated category artwork only floats once. The grid keeps every placement.
-    const photos = new Map<string, Photo>();
-    for (const rec of items) {
-      if (rec.slot === "sponsored") continue;
-      const url = productPhoto(rec.item);
-      if (url && !photos.has(url)) photos.set(url, { rec, url });
-    }
-    const all = Array.from(photos.values());
+    const all = items.flatMap((rec, i) => {
+      const sources = photos[i];
+      const url = sources[0];
+      return rec.slot !== "sponsored" && url ? [{ rec, url, sources }] : [];
+    });
     const illustrations = all.filter(({ rec, url }) => url !== rec.item?.image_url);
     return illustrations.length >= PER_SCENE ? illustrations : all;
-  }, [items]);
+  }, [items, photos]);
   const urls = useMemo(() => recs.map((r) => r.url), [recs]);
   const judged = useCutoutsJudged(urls);
   const scenes = useMemo(() => (judged ? cast(recs) : []), [recs, judged]);

@@ -8,6 +8,7 @@ import { displayName, milliseconds, rankerName, traceJSON } from "@/lib/explorer
 import type { AdsDebug, Debug, RecResponse } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
+import { DebugShopper } from "./debug-shopper";
 import { ChevronIcon, PulseIcon } from "./icons";
 import { Pipeline } from "./pipeline";
 
@@ -127,8 +128,9 @@ export function DebugPanel({ resp }: { resp: RecResponse }) {
       aria-label="Recommendation request"
       className="min-w-0 rounded-[20px] border bg-card px-5 shadow-pill sm:px-6"
     >
-      <div className="flex flex-wrap items-center gap-4 py-4 sm:gap-6">
-        <dl className="grid w-full grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-5 lg:w-auto lg:flex-1">
+      <div className="flex flex-wrap items-center justify-between gap-4 py-4 sm:gap-6">
+        <DebugShopper />
+        <dl className="grid w-full grid-cols-2 gap-4 sm:grid-cols-5 sm:max-lg:order-last lg:w-auto lg:flex-1">
           {metrics.map(([label, value]) => (
             <div key={label} className="min-w-0">
               <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
@@ -141,7 +143,7 @@ export function DebugPanel({ resp }: { resp: RecResponse }) {
             </div>
           ))}
           <div className="max-sm:col-span-2 max-sm:flex max-sm:items-center max-sm:gap-3">
-            <dt className="text-xs font-medium text-muted-foreground">Request status</dt>
+            <dt className="text-xs font-medium text-muted-foreground">Status</dt>
             <dd
               className={cn(
                 "flex items-center gap-2 text-sm font-semibold sm:mt-1 sm:h-6",

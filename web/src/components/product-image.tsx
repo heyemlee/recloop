@@ -6,6 +6,8 @@ import { productPhoto } from "@/lib/product-photo";
 
 type Props = {
   item: Parameters<typeof productPhoto>[0];
+  /** In lists, only try images assigned to this placement, including on failure. */
+  sources?: string[];
   className: string;
   style?: CSSProperties;
   lazy?: boolean;
@@ -13,11 +15,10 @@ type Props = {
 };
 
 /** All product surfaces share the same display choice and image failure handling. */
-export function ProductImage({ item, className, style, lazy, placeholder }: Props) {
+export function ProductImage({ item, sources, className, style, lazy, placeholder }: Props) {
   const [failed, setFailed] = useState<string[]>([]);
-  const preferred = productPhoto(item);
-  const src = preferred && !failed.includes(preferred) ? preferred : item?.image_url;
-  if (!src || failed.includes(src)) {
+  const src = (sources ?? [productPhoto(item), item?.image_url]).find((url) => url && !failed.includes(url));
+  if (!src) {
     return placeholder ? <span className="text-center text-xs text-muted-foreground">Image unavailable</span> : null;
   }
   return (

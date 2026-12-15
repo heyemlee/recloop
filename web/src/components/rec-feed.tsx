@@ -7,10 +7,12 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getRecommendations } from "@/lib/api";
 import { newEvent, sendNow } from "@/lib/events";
-import type { RecItem, RecResponse } from "@/lib/types";
+import { distinctPhotoSources } from "@/lib/product-photo";
+import type { Item, RecItem, RecResponse } from "@/lib/types";
 import { useUser } from "@/lib/user";
 
 import { DebugPanel } from "./debug-panel";
+import { DebugShopper } from "./debug-shopper";
 import { ItemTile } from "./item-tile";
 
 const HOME_GRID = "grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 sm:gap-x-4 md:grid-cols-4 lg:grid-cols-6";
@@ -21,16 +23,18 @@ const SIMILAR_GRID =
 export function RecFeed({
   surface,
   itemId,
+  currentItem,
   limit,
   title,
   header,
 }: {
   surface: "home" | "item";
   itemId?: number;
+  currentItem?: Item | null;
   limit: number;
   title: string;
   /** Drawn above the list from its first page (the home page's hero). */
-  header?: (feed: { items: RecItem[]; onOpen: (rec: RecItem) => void }) => React.ReactNode;
+  header?: (feed: { items: RecItem[]; photos: string[][]; onOpen: (rec: RecItem) => void }) => React.ReactNode;
 }) {
   const { userId, debug } = useUser();
   const router = useRouter();
@@ -62,6 +66,7 @@ export function RecFeed({
   const first = pages[0];
   const last = pages[pages.length - 1];
   const items = pages.flatMap((p) => p.items);
+  const photos = distinctPhotoSources(pages.map((page) => page.items.map((rec) => rec.item)), currentItem);
 
   async function loadMore() {
     if (!last?.next_cursor || userId === null) return;
@@ -92,7 +97,7 @@ export function RecFeed({
 
   return (
     <>
-      {header?.({ items: first?.items ?? [], onOpen: open })}
+      {header?.({ items: first?.items ?? [], photos, onOpen: open })}
       <section className="flex flex-col gap-4" data-testid={`feed-${surface}`} data-request-id={first?.request_id}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-[22px] leading-tight font-semibold tracking-[-0.04em] text-primary">{title}</h2>
@@ -103,6 +108,7 @@ export function RecFeed({
           )}
         </div>
         {debug && first && <DebugPanel key={first.request_id} resp={first} />}
+        {debug && !first && error && <DebugShopper />}
         {error && <p className="text-sm text-destructive">Could not load recommendations: {error}</p>}
         {!first && loading && (
           <div className={grid}>
@@ -113,8 +119,16 @@ export function RecFeed({
         )}
         {first && (
           <div className={grid} data-testid="product-grid">
-            {items.map((rec) => (
-              <ItemTile key={rec.impression_id} rec={rec} userId={userId} debug={debug} resp={first} onOpen={open} />
+            {items.map((rec, i) => (
+              <ItemTile
+                key={rec.impression_id}
+                rec={rec}
+                photos={photos[i]}
+                userId={userId}
+                debug={debug}
+                resp={first}
+                onOpen={open}
+              />
             ))}
           </div>
         )}

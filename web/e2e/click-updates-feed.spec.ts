@@ -48,7 +48,7 @@ test("clicking an item changes the next home feed", async ({ page }) => {
   await expect(page.getByTestId("rec-tile").first()).toBeVisible();
   // Read before any impression can have been sent (1 s visible + up to 2 s until the flush).
   const seenBefore = await seen24h(page);
-  await page.getByRole("button", { name: "System Explorer" }).click();
+  await page.getByRole("switch", { name: "Show Insights" }).click();
   await showUserContext(page);
   const hvBefore = await hv(page);
   const historyBefore = await history(page);

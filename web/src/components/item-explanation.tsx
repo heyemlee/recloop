@@ -94,7 +94,7 @@ function RankingDetails({ rec, resp }: Omit<Props, "debug">) {
 }
 
 /** Outside the product link so inspecting a placement never records a click. */
-export function ItemExplanation({ rec, resp, debug }: Props) {
+export function ItemExplanation({ rec, resp, photos, debug }: Props & { photos: string[] }) {
   const question = rec.slot === "sponsored" ? "Why this ad?" : "Why this item?";
   return (
     <Dialog.Root>
@@ -121,7 +121,11 @@ export function ItemExplanation({ rec, resp, debug }: Props) {
             </Dialog.Close>
           </div>
           <div className="mb-5 flex items-center gap-4 rounded-[22px] bg-muted p-4">
-            <ProductImage item={rec.item} className="size-20 shrink-0 rounded-xl bg-card object-contain p-1.5" />
+            <ProductImage
+              item={rec.item}
+              sources={photos}
+              className="size-20 shrink-0 rounded-xl bg-card object-contain p-1.5"
+            />
             <div className="min-w-0">
               <p className="line-clamp-3 text-sm font-semibold [overflow-wrap:anywhere]">
                 {rec.item?.title ?? "Product"}

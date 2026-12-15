@@ -4,28 +4,39 @@ import Link from "next/link";
 import { useRef } from "react";
 
 import { formatPrice } from "@/lib/api";
-import type { ChatCard } from "@/lib/chat";
+import type { ChatCard, ChatReply } from "@/lib/chat";
+import { distinctPhotoSources } from "@/lib/product-photo";
 import { cn } from "@/lib/utils";
 
 import { CheckCircleIcon, HelpCircleIcon } from "./icons";
 import { useImpression } from "./item-tile";
 import { ProductImage } from "./product-image";
 
+type CardActions = {
+  userId: number;
+  debug: boolean;
+  onOpen: (card: ChatCard) => void;
+};
+
+export function ChatItems({ reply, ...actions }: CardActions & { reply: ChatReply }) {
+  const cards = reply.sponsored ? [...reply.items, reply.sponsored] : reply.items;
+  const photos = distinctPhotoSources([cards]);
+  return cards.map((card, i) => (
+    <ChatItemCard key={card.impression_id} card={card} photos={photos[i]} {...actions} />
+  ));
+}
+
 /**
  * One item of an assistant reply. Its impression is reported like a feed tile's (≥ 50% visible
  * for 1 s); the sponsored card's impression and click carry its ad_token.
  */
-export function ChatItemCard({
+function ChatItemCard({
   card,
+  photos,
   userId,
   debug,
   onOpen,
-}: {
-  card: ChatCard;
-  userId: number;
-  debug: boolean;
-  onOpen: (card: ChatCard) => void;
-}) {
+}: CardActions & { card: ChatCard; photos: string[] }) {
   const ref = useRef<HTMLDivElement>(null);
   useImpression(ref, userId, card.item_id, card.impression_id, card.ad_token);
   const sponsored = card.slot === "sponsored";
@@ -48,7 +59,13 @@ export function ChatItemCard({
         className="group flex flex-1 gap-3.5 rounded-[28px] bg-card p-2 shadow-card transition-shadow hover:shadow-float"
       >
         <div className="flex size-26 shrink-0 items-center justify-center rounded-[20px] bg-muted p-2.5">
-          <ProductImage item={card} lazy placeholder className="max-h-full max-w-full object-contain mix-blend-multiply" />
+          <ProductImage
+            item={card}
+            sources={photos}
+            lazy
+            placeholder
+            className="max-h-full max-w-full object-contain mix-blend-multiply"
+          />
         </div>
         <div className="flex min-w-0 flex-1 flex-col justify-center gap-1.5 py-1.5 pr-2.5">
           <div className="flex items-start justify-between gap-2">

@@ -15,7 +15,7 @@ const LINKS = [
 export function MainNavigation({ pathname }: { pathname: string }) {
   const home = pathname === "/";
   return (
-    <div className="flex h-14 shrink-0 items-center gap-3 min-[370px]:gap-5 max-lg:w-full sm:gap-6 lg:h-[67px]">
+    <div className="flex h-14 shrink-0 items-center gap-3 min-[450px]:gap-5 only:w-full sm:gap-6 lg:h-[67px]">
       <BackButton />
       <Link
         href="/"
@@ -30,7 +30,7 @@ export function MainNavigation({ pathname }: { pathname: string }) {
       <span aria-hidden="true" className="h-5 w-px bg-border max-sm:hidden" />
       <nav
         aria-label="Main"
-        className="flex h-full items-stretch gap-2.5 text-[13px] font-medium max-[360px]:text-xs min-[370px]:gap-5 max-sm:ml-auto sm:gap-7 sm:text-sm"
+        className="flex h-full items-stretch gap-2.5 text-[13px] font-medium max-[370px]:text-xs min-[450px]:gap-5 max-sm:ml-auto sm:gap-7 sm:text-sm"
       >
         {LINKS.map(({ href, name, label }) => {
           const active = pathname === href || (href === "/" && pathname.startsWith("/items/"));
@@ -48,7 +48,7 @@ export function MainNavigation({ pathname }: { pathname: string }) {
                   : "text-muted-foreground",
               )}
             >
-              {href === "/chat" && <SparkIcon className="size-[18px] text-brand" />}
+              {href === "/chat" && <SparkIcon className="size-[18px] text-brand max-[350px]:hidden" />}
               {name}
             </Link>
           );

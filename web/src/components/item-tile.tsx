@@ -49,12 +49,14 @@ export function useImpression(
 
 export function ItemTile({
   rec,
+  photos,
   userId,
   debug,
   resp,
   onOpen,
 }: {
   rec: RecItem;
+  photos: string[];
   userId: number | null;
   debug: boolean;
   resp: RecResponse;
@@ -90,6 +92,7 @@ export function ItemTile({
         <div className="relative flex aspect-square items-center justify-center overflow-hidden rounded-[18px] border border-border/70 bg-card transition-shadow group-hover:shadow-card">
           <ProductImage
             item={it}
+            sources={photos}
             lazy
             placeholder
             className="absolute inset-[12%] size-[76%] object-contain motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-[1.05]"
@@ -138,7 +141,7 @@ export function ItemTile({
           )}
         </div>
       )}
-      <ItemExplanation rec={rec} resp={resp} debug={debug} />
+      <ItemExplanation rec={rec} resp={resp} photos={photos} debug={debug} />
     </div>
   );
 }

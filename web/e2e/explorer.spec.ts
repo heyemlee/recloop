@@ -11,7 +11,7 @@ const PNG = Buffer.from(
 );
 
 for (const width of [390, 1440]) {
-  test(`store and explorer share one feed at ${width}px`, async ({ page }) => {
+  test(`toggling debug preserves the feed at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     const requests: URL[] = [];
     const events: { type: string }[] = [];
@@ -23,7 +23,12 @@ for (const width of [390, 1440]) {
     await page.route("**/api/v1/demo/users", (route) =>
       route.fulfill({
         json: [
-          { user_id: 22, category: "Paper", history_len: 4 },
+          {
+            user_id: 22,
+            category: "Paper",
+            history_len: 4,
+            recent: ["Fiskars 157400-1001 Titanium TripleTrack Replacement Blades", "Index cards", "Desk organizer"],
+          },
           { user_id: 33, category: "Writing & Correction Supplies", history_len: 1 },
           { user_id: 44, category: null, history_len: 0 },
         ],
@@ -121,6 +126,8 @@ for (const width of [390, 1440]) {
     const button = (name: string) => page.getByRole("button", { name, exact: true });
     const tab = (name: string) => page.getByRole("tab", { name });
     const panel = page.getByTestId("debug-panel");
+    const insights = page.getByRole("switch", { name: "Show Insights" });
+    const shopperId = page.getByLabel("Shopper ID");
     const drawer = page.getByRole("dialog");
     const tiles = page.getByTestId("rec-tile");
     const why = tiles.first().getByRole("button", { name: "Why this item?" });
@@ -129,9 +136,9 @@ for (const width of [390, 1440]) {
 
     await expect(tiles).toHaveCount(3);
     expect(requests[0].searchParams.get("limit")).toBe("12");
-    await expect(button("Storefront")).toHaveAttribute("aria-pressed", "true");
+    await expect(insights).not.toBeChecked();
     await expect(panel).toHaveCount(0);
-    await expect(page.getByLabel("Switch to user id")).toHaveCount(0);
+    await expect(shopperId).toHaveCount(0);
     await expect(page.getByTestId("sponsored-label")).toBeVisible();
     await expect(button("Use illustrative photos")).toHaveCount(0);
     await expect(tiles.first().locator("img")).toHaveAttribute("src", "/studio/duo.webp");
@@ -142,7 +149,16 @@ for (const width of [390, 1440]) {
     expect(requests).toHaveLength(1);
     await fits();
     await button("Shopper profile").click();
-    await expect(drawer).toContainText("Paper shopper · 4 past items");
+    await expect(drawer.getByRole("heading", { name: "Paper shopper" })).toBeVisible();
+    await expect(drawer.getByText("4 past items")).toBeVisible();
+    await expect(drawer.getByRole("listitem")).toHaveCount(3);
+    const recent = drawer.getByRole("listitem").first();
+    await expect(recent.locator("img")).toHaveAttribute("src", "/studio/replacement-blades.webp");
+    await recent.getByRole("button", { name: "Fiskars Replacement Blades" }).click();
+    await expect(recent).toContainText("157400-1001 Titanium TripleTrack");
+    await fits();
+    await recent.getByRole("button").press("Enter");
+    await expect(recent).not.toContainText("157400-1001");
     await page.keyboard.press("Escape");
     await expect(drawer).toBeHidden();
     await why.click();
@@ -152,7 +168,9 @@ for (const width of [390, 1440]) {
     expect((await drawer.boundingBox())!.height).toBeLessThan(600);
     await page.keyboard.press("Escape");
     await expect(drawer).toBeHidden();
-    await button("System Explorer").click();
+    await insights.click();
+    await expect(insights).toBeChecked();
+    await expect(panel.getByLabel("Shopper ID")).toHaveValue("22");
     await expect(panel).toContainText("LightGBM");
     await expect(tiles.first()).toContainText("LightGBM score -0.3100");
     await expect(tiles.nth(1)).not.toContainText("score");
@@ -178,7 +196,9 @@ for (const width of [390, 1440]) {
     await expect(drawer).toContainText("LightGBM score");
     await fits();
     await button("Close explanation").click();
-    await button("Storefront").click();
+    await insights.click();
+    await expect(insights).not.toBeChecked();
+    await expect(shopperId).toHaveCount(0);
     await expect(page.getByTestId("feed-home")).toHaveAttribute("data-request-id", "feed-22");
     expect(requests).toHaveLength(1);
     expect(events.some((e) => e.type === "click")).toBe(false);
@@ -187,7 +207,7 @@ for (const width of [390, 1440]) {
     await expect(tiles).toHaveCount(4);
     expect(requests[1].searchParams.get("limit")).toBe("12");
     expect(requests[1].searchParams.has("debug")).toBe(false);
-    await button("System Explorer").click();
+    await insights.press("Space");
     await expect(tiles.last()).toContainText("LightGBM score");
     await button("Writing").click();
     await expect(panel).toContainText("HIT");
@@ -197,5 +217,17 @@ for (const width of [390, 1440]) {
     await button("New shopper").click();
     await expect(panel).toContainText("rank_timeout");
     await expect(tiles.first()).toContainText("RRF score");
+    await button("Shopper profile").click();
+    await expect(drawer).toContainText("This profile starts with popular items.");
+    await expect(drawer.getByRole("listitem")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(shopperId).toHaveValue("44");
+    await shopperId.fill("9007199254740992");
+    await button("Apply").click();
+    expect(await shopperId.evaluate((input) => input.matches(":invalid"))).toBe(true);
+    await shopperId.fill("55");
+    await button("Apply").click();
+    await expect(page.getByTestId("feed-home")).toHaveAttribute("data-request-id", "feed-55");
+    await expect(shopperId).toHaveValue("55");
   });
 }

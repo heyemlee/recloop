@@ -12,14 +12,19 @@ unique impression. Predicted CTR averages the reference-position scores logged a
 time for those impressions with a score. The report flags any fixed estimates and leaves
 missing predictions blank in the chart. The menu beside **Report** contains campaign actions.
 
-Product images use local, AI-generated category illustrations where available.
-Products without an illustration use their original listing images.
+Product cards use local, AI-generated illustrations and original listing photos. Each feed
+assigns a photo only once across loaded pages, including sponsored slots. Items without
+listing photos get first choice of shared illustrations within each page. The hero and
+explanations reuse the corresponding card's image. Each assistant reply and profile history
+uses the same selection rules within its own list.
 
-**System Explorer** shows the current request's stage timings, cache state, retrieval sources,
+**Show Insights** reveals the current request's stage timings, cache state, retrieval sources,
 filters, experiment assignments and ad auction. Each product's explanation adds its actual
 ranking method and score. Sponsored placements and popular backfill are separate cases.
 The first page includes the trace in both modes so switching views preserves the list and
-impression IDs. Cursor pages reuse that trace. The mode switch controls presentation only.
+impression IDs. Cursor pages reuse that trace. To change shoppers, enter a **Shopper ID** in
+the insights panel and press Enter or select **Apply**. In chat, **Show Insights** displays
+the assistant's constraints and timings for each reply.
 
 The browser only talks to this app; `/api/v1/*` is rewritten to the Go api (`RECLOOP_API_URL`,
 default `http://127.0.0.1:18080`), except `/api/v1/chat`, which goes to the shopping assistant's
@@ -32,5 +37,5 @@ sponsored items (feed slots, the chat's sponsored card) send their `ad_token` wi
 
 From the repo root: `make web-install`, `make serve-web` (port 13000), `make test-web`,
 `make e2e` (Playwright with the local Chrome, servers running).
-The Explorer and navigation tests use API fixtures. With only the web server running, run
+The debug and navigation tests use API fixtures. With only the web server running, run
 `cd web && npx playwright test e2e/explorer.spec.ts e2e/navigation.spec.ts` for desktop and mobile layouts.

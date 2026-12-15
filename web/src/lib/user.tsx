@@ -1,6 +1,6 @@
 "use client";
 
-// Who is browsing: a dataset user picked in the header (persisted in localStorage, or set with
+// Who is browsing: a dataset user picked in the storefront (persisted in localStorage, or set with
 // ?user=<id> in the URL), plus the debug-panel toggle. Both live in a small external store
 // (localStorage with an in-memory fallback) read through useSyncExternalStore.
 import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
