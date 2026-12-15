@@ -39,14 +39,17 @@ for (const width of [390, 1440]) {
 
     const nav = page.getByRole("navigation", { name: "Main" });
     const back = page.getByRole("button", { name: "Back", exact: true });
-    const title = page.getByTestId("item-title");
+    // cacheComponents keeps the page being left in the DOM, hidden, while the next one shows
+    // (two item titles at once for a moment): match only what the shopper can see.
+    const visible = (id: string) => page.getByTestId(id).filter({ visible: true });
+    const title = visible("item-title");
     await page.goto("/items/7");
     await expect(title).toHaveText("Notebook 7");
     await back.click();
     await expect(page).toHaveURL("/");
     await expect(back).toHaveCount(0);
     await expect(nav).toHaveCSS("flex-direction", "row");
-    const feed = page.getByTestId("feed-home");
+    const feed = visible("feed-home");
     await expect(feed).toBeVisible();
     const tiles = feed.getByTestId("rec-tile");
     await expect(tiles).toHaveCount(12);
@@ -71,9 +74,9 @@ for (const width of [390, 1440]) {
     await back.click();
     await expect(page).toHaveURL("/");
 
-    await page.getByTestId("feed-home").getByRole("link").first().click();
+    await visible("feed-home").getByRole("link").first().click();
     await expect(title).toHaveText("Notebook 7");
-    await page.getByTestId("feed-item").getByRole("link").first().click();
+    await visible("feed-item").getByRole("link").first().click();
     await expect(title).toHaveText("Notebook 8");
     await back.click();
     await expect(title).toHaveText("Notebook 7");
