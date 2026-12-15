@@ -7,7 +7,6 @@ import { formatPrice } from "@/lib/api";
 import { cutoutOf, useCutoutsJudged } from "@/lib/cutout";
 import { productPhoto } from "@/lib/product-photo";
 import type { RecItem } from "@/lib/types";
-import { useUser } from "@/lib/user";
 import { cn } from "@/lib/utils";
 
 import { ProductImage } from "./product-image";
@@ -133,19 +132,18 @@ function cast(recs: Photo[]) {
  * own: the tiles do. It stays empty for the moment the photos are being judged.
  */
 export function Hero({ items, onOpen }: { items: RecItem[]; onOpen: (rec: RecItem) => void }) {
-  const { studio } = useUser();
   const recs = useMemo(() => {
     // Repeated category artwork only floats once. The grid keeps every placement.
     const photos = new Map<string, Photo>();
     for (const rec of items) {
       if (rec.slot === "sponsored") continue;
-      const url = productPhoto(rec.item, studio);
+      const url = productPhoto(rec.item);
       if (url && !photos.has(url)) photos.set(url, { rec, url });
     }
     const all = Array.from(photos.values());
     const illustrations = all.filter(({ rec, url }) => url !== rec.item?.image_url);
     return illustrations.length >= PER_SCENE ? illustrations : all;
-  }, [items, studio]);
+  }, [items]);
   const urls = useMemo(() => recs.map((r) => r.url), [recs]);
   const judged = useCutoutsJudged(urls);
   const scenes = useMemo(() => (judged ? cast(recs) : []), [recs, judged]);

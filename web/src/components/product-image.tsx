@@ -3,7 +3,6 @@
 import { useState, type CSSProperties } from "react";
 
 import { productPhoto } from "@/lib/product-photo";
-import { useUser } from "@/lib/user";
 
 type Props = {
   item: Parameters<typeof productPhoto>[0];
@@ -15,9 +14,8 @@ type Props = {
 
 /** All product surfaces share the same display choice and image failure handling. */
 export function ProductImage({ item, className, style, lazy, placeholder }: Props) {
-  const { studio } = useUser();
   const [failed, setFailed] = useState<string[]>([]);
-  const preferred = productPhoto(item, studio);
+  const preferred = productPhoto(item);
   const src = preferred && !failed.includes(preferred) ? preferred : item?.image_url;
   if (!src || failed.includes(src)) {
     return placeholder ? <span className="text-center text-xs text-muted-foreground">Image unavailable</span> : null;

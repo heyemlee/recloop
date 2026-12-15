@@ -108,7 +108,7 @@ function illustration(title: string): string | undefined {
 }
 
 /** Only resolves a URL for rendering. Never write it to a product, trace or event. */
-export function productPhoto(item: Product | null | undefined, studio: boolean) {
-  const name = studio && item && illustration(item.title);
+export function productPhoto(item: Product | null | undefined) {
+  const name = item && illustration(item.title);
   return name ? `/studio/${name}.webp` : item?.image_url || undefined;
 }

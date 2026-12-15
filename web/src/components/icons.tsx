@@ -36,7 +36,6 @@ export const CloseIcon = (p: IconProps) => <Line {...p} d="m6 6 12 12M6 18 18 6"
 export const ChevronIcon = (p: IconProps) => <Line {...p} d="m6 9 6 6 6-6" />;
 export const StoreIcon = (p: IconProps) => <Line {...p} d="M4 11v10h16V11M2 8l2-5h16l2 5a3.33 3.33 0 0 1-6.66 0 3.34 3.34 0 0 1-6.68 0A3.33 3.33 0 0 1 2 8ZM9 21v-6h6v6" />;
 export const PulseIcon = (p: IconProps) => <Line {...p} d="M2 12h5l3-9 4 18 3-9h5" />;
-export const PhotoIcon = (p: IconProps) => <Line {...p} width={1.7} d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM3 16l5-5 4 4 3-3 6 6M16 8.5a1 1 0 1 1-2 0 1 1 0 1 1 2 0Z" />;
 export const CheckCircleIcon = (p: IconProps) => <Line {...p} width={2.2} d="M22 11.08V12a10 10 0 1 1-5.93-9.14M22 4L12 14.01l-3-3" />;
 export const HelpCircleIcon = (p: IconProps) => (
   <Line {...p} width={2.2} d="M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0zM9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01" />

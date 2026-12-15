@@ -16,7 +16,7 @@ import { useUser } from "@/lib/user";
 export function ItemView() {
   const { id } = useParams<{ id: string }>();
   const itemId = Number(id);
-  const { userId, debug, studio, setStudio } = useUser();
+  const { userId, debug } = useUser();
   const [loaded, setLoaded] = useState<{ id: number; item: Item | null; error: string | null }>({
     id: -1,
     item: null,
@@ -71,14 +71,9 @@ export function ItemView() {
             <div className="relative flex aspect-square items-center justify-center rounded-[20px]">
               <ProductImage item={item} placeholder className="absolute inset-10 size-[calc(100%-5rem)] object-contain" />
             </div>
-            {studio && productPhoto(item, true) !== item.image_url && (
+            {productPhoto(item)?.startsWith("/studio/") && (
               <p className="px-3 pb-3 text-center text-xs text-muted-foreground">
-                Illustration only. The actual product may differ.{" "}
-                {item.image_url && (
-                  <button type="button" onClick={() => setStudio(false)} className="cursor-pointer font-medium text-brand underline underline-offset-2">
-                    View original
-                  </button>
-                )}
+                Illustration only. The actual product may differ.
               </p>
             )}
           </div>

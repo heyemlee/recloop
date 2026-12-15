@@ -7,39 +7,15 @@ import { useUser } from "@/lib/user";
 import { cn } from "@/lib/utils";
 
 import { AskBar } from "./ask-bar";
-import { PhotoIcon, PulseIcon, StoreIcon, UserIcon } from "./icons";
+import { PulseIcon, StoreIcon, UserIcon } from "./icons";
 import { MainNavigation } from "./main-navigation";
 
 /** Both modes inspect the same feed. Only Explorer exposes raw user IDs. */
 function Controls() {
-  const { userId, setUserId, debug, setDebug, studio, setStudio } = useUser();
+  const { userId, setUserId, debug, setDebug } = useUser();
   const [custom, setCustom] = useState("");
   return (
     <div className="flex max-w-full flex-wrap-reverse items-center justify-center gap-2 max-lg:w-full max-lg:border-t max-lg:py-2 sm:gap-3 lg:ml-auto lg:justify-end">
-      <button
-        type="button"
-        onClick={() => setStudio(!studio)}
-        aria-label="Use illustrative photos"
-        aria-pressed={studio}
-        title={
-          studio
-            ? "Showing category illustrations where available. Switch to original photos."
-            : "Show studio illustrations"
-        }
-        className="flex h-9 cursor-pointer items-center gap-1.5 rounded-full px-1 text-xs sm:gap-2 sm:px-3 font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-brand focus-visible:outline-2"
-      >
-        <PhotoIcon className="hidden size-4 sm:block" />
-        <span className="hidden sm:inline">{studio ? "Illustrative photos" : "Original photos"}</span>
-        <span className="sm:hidden">{studio ? "Illustrations" : "Originals"}</span>
-        <span
-          className={cn(
-            "flex h-4 w-7 items-center rounded-full px-0.5",
-            studio ? "bg-action" : "bg-muted-foreground",
-          )}
-        >
-          <span className={cn("size-3 rounded-full bg-white transition-transform", studio && "translate-x-3")} />
-        </span>
-      </button>
       {debug && (
         <form
           className="flex h-10 items-center gap-1.5 rounded-full border bg-card px-3 text-sm focus-within:border-ring"

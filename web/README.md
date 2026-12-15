@@ -12,11 +12,8 @@ unique impression. Predicted CTR averages the reference-position scores logged a
 time for those impressions with a score. The report flags any fixed estimates and leaves
 missing predictions blank in the chart. The menu beside **Report** contains campaign actions.
 
-**Illustrative photos** switches between local, AI-generated category illustrations
-and original listing images. The demo starts with illustrations enabled. Products
-without a match keep their original images. For example, the foldable phone illustrates
-the telephone category and does not represent the model or price of a specific device.
-The switch affects rendering only. It preserves the response, placement IDs and events.
+Product images use local, AI-generated category illustrations where available.
+Products without an illustration use their original listing images.
 
 **System Explorer** shows the current request's stage timings, cache state, retrieval sources,
 filters, experiment assignments and ad auction. Each product's explanation adds its actual
