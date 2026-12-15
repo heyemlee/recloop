@@ -41,13 +41,15 @@ The store uses simulated shoppers, advertisers, bids and budgets.
 
 ## Architecture
 
+Every click updates the shopper’s history for the **next recommendation** and can help train the **next ad model**.
+
 <p align="center">
-  <img src="docs/architecture.svg" width="900" alt="The Go API calls Python models over gRPC. Redpanda routes clicks to user state, event storage and billing. Spark turns logged events into training samples for the next model release." />
+  <img src="docs/architecture.svg" width="960" alt="The Go API and Python model server build the feed. Redpanda consumers update Redis for the next request, log events for model training and record ad charges in a separate ledger. The new model bundle returns to serving after a 5% canary." />
 </p>
 
-- **Blue · Request.** The [Go API](docs/adr/0001-go-online-layer.md) retrieves candidates from SASRec, ItemCF and popularity lists in parallel. Retrieval, fusion, ranking and a second-price auction share a 100 ms deadline.
-- **Teal · Click.** [Redpanda consumers](docs/adr/0003-when-to-add-a-message-queue.md) update Redis and persist events in PostgreSQL. Billing verifies the signed price, then deduplicates charges by impression within a PostgreSQL transaction.
-- **Violet · Training.** Spark builds samples from events. The Go API and Python model server validate each bundle before a 5% canary and full rollout.
+- **Online serving.** The [Go API](docs/adr/0001-go-online-layer.md) calls the Python model server over gRPC for FAISS retrieval and ONNX inference. Ranking, filtering and the ad auction share the same **100 ms** request budget.
+- **Real-time feedback.** When a shopper clicks a notebook, a [Redpanda consumer](docs/adr/0003-when-to-add-a-message-queue.md) updates their Redis history. The next feed can show related products while excluding that notebook for 24 hours. A separate [billing service](docs/results/billing.md) charges each eligible ad click once.
+- **Offline learning.** PySpark matches clicks to impressions in the PostgreSQL event log to build training samples for the [ad click model](docs/results/pctr.md). After validation and a [5% canary](docs/results/release.md), the new model scores ads in future auctions.
 
 ## Core design
 
