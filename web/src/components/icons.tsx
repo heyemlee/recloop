@@ -1,13 +1,4 @@
-// The app's icons, drawn inline: filled glyphs for the navigation rail, line icons elsewhere.
 type IconProps = { className?: string };
-
-function Filled({ className, d, evenodd }: IconProps & { d: string; evenodd?: boolean }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="currentColor" fillRule={evenodd ? "evenodd" : undefined} aria-hidden="true" className={className ?? "size-6"}>
-      <path d={d} />
-    </svg>
-  );
-}
 
 function Line({ className, d, width = 2 }: IconProps & { d: string; width?: number }) {
   return (
@@ -26,22 +17,26 @@ function Line({ className, d, width = 2 }: IconProps & { d: string; width?: numb
   );
 }
 
-export const HomeIcon = (p: IconProps) => <Filled {...p} d="M12 3l9 7.5V21a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1V10.5z" />;
-export const ChatIcon = (p: IconProps) => (
-  <Filled {...p} d="M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 4v-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" />
-);
-export const TagIcon = (p: IconProps) => (
-  <Filled
-    {...p}
-    evenodd
-    d="M3 3h8.6l9.1 9.1a2 2 0 0 1 0 2.8l-5.8 5.8a2 2 0 0 1-2.8 0L3 11.6zM7.5 6a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"
-  />
-);
-export const GridIcon = (p: IconProps) => <Filled {...p} d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" />;
-
-export const ArrowRightIcon = (p: IconProps) => <Line {...p} width={2.2} d="M5 12h14M12 5l7 7-7 7" />;
+export const ArrowLeftIcon = (p: IconProps) => <Line {...p} d="M20 12H4m7-7-7 7 7 7" />;
 export const ArrowUpIcon = (p: IconProps) => <Line {...p} width={2.2} d="M12 19V5M5 12l7-7 7 7" />;
+export const ArrowUpRightIcon = (p: IconProps) => <Line {...p} d="M5 19 19 5M6 5h13v13" />;
+
+export function SparkIcon({ className }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={className ?? "size-5"}>
+      <path d="M10 3.5C11.7 10 13 11.3 19.5 13 13 14.7 11.7 16 10 22.5 8.3 16 7 14.7.5 13 7 11.3 8.3 10 10 3.5Z" />
+      <path fill="#ef8754" d="M19 0c.7 3.5 1.5 4.3 5 5-3.5.7-4.3 1.5-5 5-.7-3.5-1.5-4.3-5-5 3.5-.7 4.3-1.5 5-5Z" />
+    </svg>
+  );
+}
 export const PlusIcon = (p: IconProps) => <Line {...p} d="M12 5v14M5 12h14" />;
+export const ReportIcon = (p: IconProps) => <Line {...p} d="M4 4v16h16M8 15v-4m5 4V5m5 10V8" />;
+export const MoreIcon = (p: IconProps) => <Line {...p} width={3} d="M5 12h.01M12 12h.01M19 12h.01" />;
+export const CloseIcon = (p: IconProps) => <Line {...p} d="m6 6 12 12M6 18 18 6" />;
+export const ChevronIcon = (p: IconProps) => <Line {...p} d="m6 9 6 6 6-6" />;
+export const StoreIcon = (p: IconProps) => <Line {...p} d="M4 11v10h16V11M2 8l2-5h16l2 5a3.33 3.33 0 0 1-6.66 0 3.34 3.34 0 0 1-6.68 0A3.33 3.33 0 0 1 2 8ZM9 21v-6h6v6" />;
+export const PulseIcon = (p: IconProps) => <Line {...p} d="M2 12h5l3-9 4 18 3-9h5" />;
+export const PhotoIcon = (p: IconProps) => <Line {...p} width={1.7} d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM3 16l5-5 4 4 3-3 6 6M16 8.5a1 1 0 1 1-2 0 1 1 0 1 1 2 0Z" />;
 export const CheckCircleIcon = (p: IconProps) => <Line {...p} width={2.2} d="M22 11.08V12a10 10 0 1 1-5.93-9.14M22 4L12 14.01l-3-3" />;
 export const HelpCircleIcon = (p: IconProps) => (
   <Line {...p} width={2.2} d="M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0zM9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01" />
@@ -53,7 +48,7 @@ export function LoopMark({ className }: IconProps) {
   return (
     <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={className ?? "size-7"}>
       <path d="M19.4 14.2A8 8 0 1 1 15.6 4.9" stroke="currentColor" strokeWidth="3.6" strokeLinecap="round" />
-      <circle cx="19.2" cy="8.6" r="2.4" fill="currentColor" />
+      <circle cx="19.2" cy="8.6" r="2.4" fill="#f28b58" />
     </svg>
   );
 }

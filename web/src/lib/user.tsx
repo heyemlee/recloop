@@ -14,6 +14,8 @@ type UserState = {
   demoUsers: DemoUser[];
   debug: boolean;
   setDebug: (on: boolean) => void;
+  studio: boolean;
+  setStudio: (on: boolean) => void;
 };
 
 const Ctx = createContext<UserState | null>(null);
@@ -60,7 +62,9 @@ function readUser(): number | null {
 export function UserProvider({ children }: { children: React.ReactNode }) {
   const userId = useSyncExternalStore(subscribe, readUser, () => null);
   const debugRaw = useSyncExternalStore(subscribe, () => read(DEBUG_KEY), () => null);
-  const debug = debugRaw === null ? true : debugRaw === "1";
+  const debug = debugRaw === "1";
+  // The photo switch only affects the current visit and never changes the feed key.
+  const [studio, setStudio] = useState(true);
   const [demoUsers, setDemoUsers] = useState<DemoUser[]>([]);
 
   const setUserId = useCallback((id: number) => write(USER_KEY, String(id)), []);
@@ -80,7 +84,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <Ctx.Provider value={{ userId, setUserId, demoUsers, debug, setDebug }}>{children}</Ctx.Provider>
+    <Ctx.Provider value={{ userId, setUserId, demoUsers, debug, setDebug, studio, setStudio }}>{children}</Ctx.Provider>
   );
 }
 

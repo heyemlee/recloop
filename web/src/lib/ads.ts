@@ -51,6 +51,8 @@ export type ReportDay = {
   expired_clicks: number;
   mismatch_clicks: number;
   ctr: number | null;
+  pred_ctr?: number | null;
+  pctr_fixed?: boolean;
   avg_cpc_cents: number | null;
 };
 

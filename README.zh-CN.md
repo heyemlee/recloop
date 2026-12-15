@@ -22,7 +22,7 @@ RecLoop 用 Go API 和 Python 排序模型为办公用品商城提供个性化�
 <p align="center">
   <img src="docs/demo.webp" width="960" alt="切换用户后，推荐商品随之变化。Debug 面板展示商品排名。导购助手找到了三款低于 25 美元、适配 Canon PIXMA MG3620 的墨盒。" />
   <br>
-  <sub>切换用户，对比推荐结果。打开 Debug 面板，查看每件商品的排名依据。</sub>
+  <sub>切换用户，对比推荐结果。打开 System Explorer（录屏中的 Debug），查看每件商品的排名依据。</sub>
 </p>
 
 ## 关键结果

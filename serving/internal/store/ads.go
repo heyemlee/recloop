@@ -248,7 +248,11 @@ type ReportDay struct {
 	ExpiredClicks  int      `json:"expired_clicks"`
 	MismatchClicks int      `json:"mismatch_clicks"`
 	CTR            *float64 `json:"ctr"`           // clicks / impressions; null without impressions
+	PredCTR        *float64 `json:"pred_ctr"`      // mean auction probability among scored impressions
+	PCTRFixed      bool     `json:"pctr_fixed"`    // the mean includes at least one fixed estimate
 	AvgCPCCents    *float64 `json:"avg_cpc_cents"` // billed / clicks; null without clicks
+	predictions    int
+	predictionSum  int64 // parts per million
 }
 
 // Report is a campaign's days in [From, To] and their total.
@@ -261,10 +265,14 @@ type Report struct {
 }
 
 func (d *ReportDay) rates() {
-	d.CTR, d.AvgCPCCents = nil, nil
+	d.CTR, d.PredCTR, d.AvgCPCCents = nil, nil, nil
 	if d.Impressions > 0 {
 		v := float64(d.Clicks) / float64(d.Impressions)
 		d.CTR = &v
+	}
+	if d.predictions > 0 {
+		v := float64(d.predictionSum) / (float64(d.predictions) * ads.PPM)
+		d.PredCTR = &v
 	}
 	if d.Clicks > 0 {
 		v := float64(d.BilledCents) / float64(d.Clicks)
@@ -336,9 +344,17 @@ func (s *Store) CampaignReport(ctx context.Context, id int64, from, to time.Time
 		return Report{}, err
 	}
 	for _, im := range imps {
-		day(im.Day).Impressions = int(im.Impressions)
+		d := day(im.Day)
+		d.Impressions = int(im.Impressions)
+		d.predictions, d.predictionSum, d.PCTRFixed = int(im.Predictions), im.PredictionSum, im.PctrFixed
 	}
 
+	rep.summarize()
+	return rep, nil
+}
+
+// Weight the period's prediction by scored impressions, not by days.
+func (rep *Report) summarize() {
 	rep.Total = ReportDay{Day: "total"}
 	for i := range rep.Days {
 		d := &rep.Days[i]
@@ -348,6 +364,9 @@ func (s *Store) CampaignReport(ctx context.Context, id int64, from, to time.Time
 		t.BudgetCents += d.BudgetCents
 		t.SpentCents += d.SpentCents
 		t.Impressions += d.Impressions
+		t.predictions += d.predictions
+		t.predictionSum += d.predictionSum
+		t.PCTRFixed = t.PCTRFixed || d.PCTRFixed
 		t.Clicks += d.Clicks
 		t.BilledCents += d.BilledCents
 		t.UnbilledCents += d.UnbilledCents
@@ -356,5 +375,4 @@ func (s *Store) CampaignReport(ctx context.Context, id int64, from, to time.Time
 		t.MismatchClicks += d.MismatchClicks
 	}
 	rep.Total.rates()
-	return rep, nil
 }

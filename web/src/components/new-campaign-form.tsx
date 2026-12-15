@@ -63,15 +63,15 @@ export function NewCampaignForm({
   }
 
   const field = "flex flex-col gap-1.5 text-xs text-muted-foreground";
-  const input = "border-0 bg-muted";
+  const input = "rounded-xl bg-background";
   return (
     <form onSubmit={submit} className="flex flex-wrap items-end gap-3" data-testid="new-campaign">
       <label className={`${field} flex-[2_1_200px]`}>
-        New campaign
+        Campaign name
         <Input className={input} required value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" />
       </label>
       <label className={`${field} flex-[2_1_180px]`}>
-        Promoted item ids
+        Promoted item IDs
         <Input className={input} required value={items} onChange={(e) => setItems(e.target.value)} placeholder="12, 40, 311" />
       </label>
       <label className={`${field} flex-[1_1_110px]`}>
@@ -87,7 +87,7 @@ export function NewCampaignForm({
         <Input className={input} inputMode="numeric" value={cap} onChange={(e) => setCap(e.target.value)} />
       </label>
       <label className="flex h-10 items-center gap-2 text-sm">
-        <input type="checkbox" className="size-[18px] accent-black" checked={paused} onChange={(e) => setPaused(e.target.checked)} />
+        <input type="checkbox" className="size-[18px] accent-brand" checked={paused} onChange={(e) => setPaused(e.target.checked)} />
         Start paused
       </label>
       <Button type="submit" variant="brand" className="px-6" disabled={busy}>

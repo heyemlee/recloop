@@ -5,8 +5,12 @@ import { useMemo } from "react";
 
 import { formatPrice } from "@/lib/api";
 import { cutoutOf, useCutoutsJudged } from "@/lib/cutout";
+import { productPhoto } from "@/lib/product-photo";
 import type { RecItem } from "@/lib/types";
+import { useUser } from "@/lib/user";
 import { cn } from "@/lib/utils";
+
+import { ProductImage } from "./product-image";
 
 // One scene: three cut-outs placed from the centre, and a card on each side.
 const CUTOUTS = [
@@ -26,15 +30,20 @@ function SideCard({ rec, side, onOpen }: { rec: RecItem; side: "left" | "right";
     <Link
       href={`/items/${rec.item_id}`}
       onClick={(e) => open(e, rec, onOpen)}
-      style={{ left: side === "left" ? "calc(50% - 570px)" : "calc(50% + 400px)", rotate: side === "left" ? "-4deg" : "3deg" }}
+      style={{
+        left: side === "left" ? "calc(50% - 570px)" : "calc(50% + 400px)",
+        rotate: side === "left" ? "-4deg" : "3deg",
+      }}
       className={cn(
-        "absolute top-8 flex w-[168px] flex-col gap-2 rounded-[28px] bg-card p-2 shadow-card max-xl:hidden",
+        "absolute top-8 flex w-[168px] flex-col gap-2 rounded-[24px] border border-border/70 bg-card p-2 shadow-card max-xl:hidden",
         side === "left" ? "rl-card-left" : "rl-card-right",
       )}
     >
-      <span className="relative block aspect-square rounded-[20px] bg-muted">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={rec.item?.image_url ?? ""} alt="" className="absolute inset-3 size-[calc(100%-1.5rem)] object-contain mix-blend-multiply" />
+      <span className="relative block aspect-square rounded-[16px] bg-muted">
+        <ProductImage
+          item={rec.item}
+          className="absolute inset-3 size-[calc(100%-1.5rem)] object-contain mix-blend-multiply"
+        />
       </span>
       <span className="flex flex-col gap-0.5 px-1.5 pb-1.5">
         <span className="truncate text-[13px] font-medium">{rec.item?.title ?? `Item ${rec.item_id}`}</span>
@@ -51,7 +60,7 @@ function Scene({
   late,
   onOpen,
 }: {
-  cutouts: RecItem[];
+  cutouts: Photo[];
   left?: RecItem;
   right?: RecItem;
   late: boolean;
@@ -60,7 +69,7 @@ function Scene({
   return (
     <div className={cn("rl-scene", late && "rl-scene-late")}>
       {left && <SideCard rec={left} side="left" onOpen={onOpen} />}
-      {cutouts.map((rec, i) => {
+      {cutouts.map(({ rec, url }, i) => {
         const c = CUTOUTS[i];
         return (
           <Link
@@ -72,11 +81,9 @@ function Scene({
             style={{ left: c.left, top: c.top, width: c.size, height: c.size }}
           >
             {/* The slot keeps its place and its soft edge; a small product is enlarged inside it. */}
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={rec.item?.image_url ?? ""}
-              alt=""
-              style={{ scale: cutoutOf(rec.item?.image_url).zoom }}
+            <ProductImage
+              item={rec.item}
+              style={{ scale: cutoutOf(url).zoom }}
               className="size-full object-contain p-6"
             />
           </Link>
@@ -87,7 +94,8 @@ function Scene({
   );
 }
 
-const byPosition = (a: RecItem, b: RecItem) => a.position - b.position;
+type Photo = { rec: RecItem; url: string };
+const byPosition = (a: Photo, b: Photo) => a.rec.position - b.rec.position;
 
 /**
  * Who goes where. The cut-outs float on the page itself, so they are the photos that work
@@ -97,9 +105,9 @@ const byPosition = (a: RecItem, b: RecItem) => a.position - b.position;
  * when six photos are on white; with fewer than three, one scene of the feed's first items
  * rather than none.
  */
-function cast(recs: RecItem[]) {
-  const photo = (r: RecItem) => cutoutOf(r.item?.image_url);
-  const tier = (r: RecItem) => photo(r).tier;
+function cast(recs: Photo[]) {
+  const photo = (r: Photo) => cutoutOf(r.url);
+  const tier = (r: Photo) => photo(r).tier;
   const onWhite = recs
     .filter((r) => tier(r) < 3)
     .sort((a, b) => tier(a) - tier(b) || (tier(a) === 2 ? photo(b).score - photo(a).score : 0) || byPosition(a, b));
@@ -112,8 +120,8 @@ function cast(recs: RecItem[]) {
     .slice(0, 2 * scenes);
   return Array.from({ length: scenes }, (_, s) => ({
     cutouts: cutouts.slice(s * PER_SCENE, (s + 1) * PER_SCENE).sort(byPosition),
-    left: cards.length >= 2 * (s + 1) ? cards[2 * s] : undefined,
-    right: cards.length >= 2 * (s + 1) ? cards[2 * s + 1] : undefined,
+    left: cards.length >= 2 * (s + 1) ? cards[2 * s].rec : undefined,
+    right: cards.length >= 2 * (s + 1) ? cards[2 * s + 1].rec : undefined,
   }));
 }
 
@@ -125,15 +133,31 @@ function cast(recs: RecItem[]) {
  * own: the tiles do. It stays empty for the moment the photos are being judged.
  */
 export function Hero({ items, onOpen }: { items: RecItem[]; onOpen: (rec: RecItem) => void }) {
-  const recs = useMemo(() => items.filter((r) => r.slot !== "sponsored" && r.item?.image_url), [items]);
-  const urls = useMemo(() => recs.map((r) => r.item?.image_url ?? ""), [recs]);
+  const { studio } = useUser();
+  const recs = useMemo(() => {
+    // Repeated category artwork only floats once. The grid keeps every placement.
+    const photos = new Map<string, Photo>();
+    for (const rec of items) {
+      if (rec.slot === "sponsored") continue;
+      const url = productPhoto(rec.item, studio);
+      if (url && !photos.has(url)) photos.set(url, { rec, url });
+    }
+    const all = Array.from(photos.values());
+    const illustrations = all.filter(({ rec, url }) => url !== rec.item?.image_url);
+    return illustrations.length >= PER_SCENE ? illustrations : all;
+  }, [items, studio]);
+  const urls = useMemo(() => recs.map((r) => r.url), [recs]);
   const judged = useCutoutsJudged(urls);
   const scenes = useMemo(() => (judged ? cast(recs) : []), [recs, judged]);
   return (
     <section
       data-testid="hero"
       aria-label="Picked for you"
-      className={cn("relative h-[300px] overflow-hidden max-md:[zoom:0.55]", scenes.length === 2 && "rl-cycle")}
+      className={cn(
+        "relative h-[300px] overflow-hidden [zoom:0.84] max-md:[zoom:0.52] max-sm:[zoom:0.44] max-[350px]:[zoom:0.39]",
+        scenes.length === 2 && "rl-cycle",
+        items.length > 0 && judged && !scenes.length && "hidden",
+      )}
     >
       {scenes.map((scene, s) => (
         <Scene key={s} {...scene} late={s === 1} onOpen={onOpen} />

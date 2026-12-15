@@ -20,11 +20,14 @@ export type RecParams = {
 };
 
 export function getRecommendations(p: RecParams): Promise<RecResponse> {
-  const q = new URLSearchParams({ user_id: String(p.userId), debug: "1" });
+  // Both views explain the same impression. Fetch the trace once with the first page.
+  // A second recommendation request would change seen items and issue new ad tokens.
+  const q = new URLSearchParams({ user_id: String(p.userId) });
   q.set("limit", String(p.limit ?? 20));
   if (p.cursor) {
     q.set("cursor", p.cursor);
   } else {
+    q.set("debug", "1");
     q.set("surface", p.surface);
     if (p.itemId !== undefined) q.set("item_id", String(p.itemId));
   }

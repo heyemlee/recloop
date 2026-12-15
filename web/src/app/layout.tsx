@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { Geist_Mono, Inter } from "next/font/google";
 
-import { Rail } from "@/components/rail";
 import { TopBar } from "@/components/top-bar";
 import { UserProvider } from "@/lib/user";
 
@@ -28,16 +27,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="en" className={`${inter.variable} ${geistMono.variable} h-full antialiased`}>
       <body className="min-h-full bg-background">
         <UserProvider>
-          {/* The rail on the left (on top on a phone), the page next to it. */}
-          <div className="mx-auto flex min-h-dvh w-full max-w-[1320px] gap-4 px-4 pt-5 pb-20 max-md:flex-col md:gap-6 md:px-6">
-            {/* Both read the path, which a page with a dynamic segment only has at request time. */}
-            <Suspense fallback={<div className="md:w-12" />}>
-              <Rail />
+          <div className="flex min-h-dvh flex-col">
+            <Suspense fallback={<div className="h-28 border-b bg-card lg:h-[68px]" />}>
+              <TopBar />
             </Suspense>
-            <div className="flex min-w-0 flex-1 flex-col">
-              <Suspense fallback={<div className="min-h-14" />}>
-                <TopBar />
-              </Suspense>
+            <div className="mx-auto flex w-full max-w-[1248px] min-w-0 flex-1 flex-col px-4 pb-16 has-[main[data-chat]]:pb-0 sm:px-6">
               {children}
             </div>
           </div>

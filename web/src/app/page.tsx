@@ -10,15 +10,16 @@ export default function Home() {
     <main className="flex flex-col">
       <RecFeed
         surface="home"
+        limit={12}
         title="Recommended for you"
         // Above the feed: its first items floating over the wordmark, the search pill, and who
         // is browsing.
         header={({ items, onOpen }) => (
-          <div className="mb-16 flex flex-col">
+          <div className="mb-6 flex flex-col">
             <Hero items={items} onOpen={onOpen} />
-            <div className="flex flex-col items-center gap-6">
-              <h1 aria-label="RecLoop" className="text-[84px] leading-[0.9] font-bold tracking-[-0.075em] text-brand max-md:text-6xl">
-                recloop
+            <div className="flex flex-col items-center gap-3.5">
+              <h1 aria-label="RecLoop" className="pb-1 text-[72px] leading-[0.95] font-bold tracking-[-0.075em] text-primary max-md:text-6xl">
+                rec<span className="text-brand">loop</span>
               </h1>
               <AskBar size="lg" />
               <UserPills />

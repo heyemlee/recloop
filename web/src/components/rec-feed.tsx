@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -13,25 +13,28 @@ import { useUser } from "@/lib/user";
 import { DebugPanel } from "./debug-panel";
 import { ItemTile } from "./item-tile";
 
-const GRID = "grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-3 gap-y-7 sm:grid-cols-[repeat(auto-fill,minmax(190px,1fr))]";
+const HOME_GRID = "grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 sm:gap-x-4 md:grid-cols-4 lg:grid-cols-6";
+const SIMILAR_GRID =
+  "grid grid-cols-[repeat(auto-fill,minmax(min(100%,138px),1fr))] gap-x-3 gap-y-6 sm:grid-cols-[repeat(auto-fill,minmax(182px,1fr))] sm:gap-x-4 sm:gap-y-8";
 
 /** A recommendation list (home feed or "similar items"), with paging and the debug panel. */
 export function RecFeed({
   surface,
   itemId,
-  limit = 20,
+  limit,
   title,
   header,
 }: {
   surface: "home" | "item";
   itemId?: number;
-  limit?: number;
+  limit: number;
   title: string;
   /** Drawn above the list from its first page (the home page's hero). */
   header?: (feed: { items: RecItem[]; onOpen: (rec: RecItem) => void }) => React.ReactNode;
 }) {
   const { userId, debug } = useUser();
   const router = useRouter();
+  const grid = surface === "home" ? HOME_GRID : SIMILAR_GRID;
   // Results are keyed by the request parameters; a change of user or item starts over.
   const key = `${userId}|${surface}|${itemId}|${limit}`;
   const [state, setState] = useState<{ key: string; pages: RecResponse[]; error: string | null }>({
@@ -59,18 +62,6 @@ export function RecFeed({
   const first = pages[0];
   const last = pages[pages.length - 1];
   const items = pages.flatMap((p) => p.items);
-  const titles = useMemo(
-    () => new Map((first?.debug?.history ?? []).map((h) => [h.item_id, h.title])),
-    [first],
-  );
-  const recall = first?.experiments?.recall;
-  const adPrices = useMemo(() => new Map((first?.debug?.ads?.slots ?? []).map((s) => [s.pos, s.price])), [first]);
-  const meta = {
-    modelVersion: first?.model_version ?? "",
-    group: recall ? `recall: ${recall.exp_id ? `${recall.exp_id} / ` : ""}${recall.variant}` : "",
-    degraded: first?.degraded ?? [],
-    adPrices,
-  };
 
   async function loadMore() {
     if (!last?.next_cursor || userId === null) return;
@@ -102,42 +93,39 @@ export function RecFeed({
   return (
     <>
       {header?.({ items: first?.items ?? [], onOpen: open })}
-      <section className="flex flex-col gap-6" data-testid={`feed-${surface}`} data-request-id={first?.request_id}>
-        <div className="flex items-baseline justify-between gap-4">
-          <h2 className="text-xl leading-tight font-semibold tracking-[-0.05em]">{title}</h2>
+      <section className="flex flex-col gap-4" data-testid={`feed-${surface}`} data-request-id={first?.request_id}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-[22px] leading-tight font-semibold tracking-[-0.04em] text-primary">{title}</h2>
           {debug && first && (
             <span className="text-xs text-muted-foreground">
-              {items.length} items · {first.surface} surface
+              {items.length} items · {first.surface === "home" ? "Home feed" : "Similar items"}
             </span>
           )}
         </div>
-        {debug && first && <DebugPanel resp={first} />}
+        {debug && first && <DebugPanel key={first.request_id} resp={first} />}
         {error && <p className="text-sm text-destructive">Could not load recommendations: {error}</p>}
         {!first && loading && (
-          <div className={GRID}>
-            {Array.from({ length: 10 }, (_, i) => (
+          <div className={grid}>
+            {Array.from({ length: limit }, (_, i) => (
               <Skeleton key={i} className="aspect-square rounded-[20px]" />
             ))}
           </div>
         )}
         {first && (
-          <div className={GRID}>
+          <div className={grid} data-testid="product-grid">
             {items.map((rec) => (
-              <ItemTile
-                key={rec.impression_id}
-                rec={rec}
-                userId={userId}
-                debug={debug}
-                titles={titles}
-                meta={meta}
-                onOpen={open}
-              />
+              <ItemTile key={rec.impression_id} rec={rec} userId={userId} debug={debug} resp={first} onOpen={open} />
             ))}
           </div>
         )}
         {last?.next_cursor && (
           <div className="flex justify-center pt-4">
-            <Button variant="outline" className="h-12 px-7 text-base shadow-pill" onClick={loadMore} disabled={loading}>
+            <Button
+              variant="outline"
+              className="h-12 px-7 text-base shadow-pill"
+              onClick={loadMore}
+              disabled={loading}
+            >
               {loading ? "Loading…" : "Load more"}
             </Button>
           </div>

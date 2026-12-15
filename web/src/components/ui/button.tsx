@@ -8,8 +8,8 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default: "bg-primary text-primary-foreground hover:bg-primary/85",
-        // The page's one main action (ask, buy, create): the only violet on the screen.
-        brand: "bg-brand text-white shadow-brand hover:bg-brand/90",
+        // The page's main action (ask, buy, create).
+        brand: "bg-action text-white hover:bg-primary",
         outline:
           "border-border bg-card hover:bg-muted aria-expanded:bg-muted",
         secondary:

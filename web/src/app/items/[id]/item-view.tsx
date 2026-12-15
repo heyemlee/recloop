@@ -5,16 +5,18 @@ import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ProductImage } from "@/components/product-image";
 import { RecFeed } from "@/components/rec-feed";
 import { formatPrice, getItem } from "@/lib/api";
 import { newEvent, sendNow } from "@/lib/events";
+import { productPhoto } from "@/lib/product-photo";
 import type { Item } from "@/lib/types";
 import { useUser } from "@/lib/user";
 
 export function ItemView() {
   const { id } = useParams<{ id: string }>();
   const itemId = Number(id);
-  const { userId, debug } = useUser();
+  const { userId, debug, studio, setStudio } = useUser();
   const [loaded, setLoaded] = useState<{ id: number; item: Item | null; error: string | null }>({
     id: -1,
     item: null,
@@ -67,13 +69,18 @@ export function ItemView() {
         <article className="flex flex-wrap items-start gap-x-12 gap-y-8">
           <div className="max-w-[520px] min-w-0 flex-[1_1_340px] rounded-[28px] bg-card p-2 shadow-card">
             <div className="relative flex aspect-square items-center justify-center rounded-[20px]">
-              {item.image_url ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={item.image_url} alt="" className="absolute inset-10 size-[calc(100%-5rem)] object-contain" />
-              ) : (
-                <span className="text-sm text-muted-foreground">no image</span>
-              )}
+              <ProductImage item={item} placeholder className="absolute inset-10 size-[calc(100%-5rem)] object-contain" />
             </div>
+            {studio && productPhoto(item, true) !== item.image_url && (
+              <p className="px-3 pb-3 text-center text-xs text-muted-foreground">
+                Illustration only. The actual product may differ.{" "}
+                {item.image_url && (
+                  <button type="button" onClick={() => setStudio(false)} className="cursor-pointer font-medium text-brand underline underline-offset-2">
+                    View original
+                  </button>
+                )}
+              </p>
+            )}
           </div>
           <div className="flex min-w-0 flex-[1.3_1_380px] flex-col gap-7 pt-4">
             <div className="flex flex-col gap-2.5">

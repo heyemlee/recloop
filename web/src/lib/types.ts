@@ -49,6 +49,7 @@ export type Assignment = { bucket: number; exp_id?: string; variant: string };
 
 export type SourceDebug = {
   source: string;
+  status: string;
   weight: number;
   candidates: number;
   took_ms: number;
@@ -75,6 +76,10 @@ export type Debug = {
   diversity_promotions: number;
   backfill: number;
   offset: number;
+  candidate_cache?: "hit" | "miss" | "off" | "skip" | "error";
+  stages_ms?: Record<string, number>;
+  mode?: string;
+  gen?: { ver: string; status: string; hv?: number; lag?: number; age_ms?: number; items?: number };
   ranker?: string;
   ads?: AdsDebug;
   took_ms: number;

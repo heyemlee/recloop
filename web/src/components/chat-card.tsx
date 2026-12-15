@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 
 import { CheckCircleIcon, HelpCircleIcon } from "./icons";
 import { useImpression } from "./item-tile";
+import { ProductImage } from "./product-image";
 
 /**
  * One item of an assistant reply. Its impression is reported like a feed tile's (≥ 50% visible
@@ -47,12 +48,7 @@ export function ChatItemCard({
         className="group flex flex-1 gap-3.5 rounded-[28px] bg-card p-2 shadow-card transition-shadow hover:shadow-float"
       >
         <div className="flex size-26 shrink-0 items-center justify-center rounded-[20px] bg-muted p-2.5">
-          {card.image_url ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={card.image_url} alt="" loading="lazy" className="max-h-full max-w-full object-contain mix-blend-multiply" />
-          ) : (
-            <span className="text-[10px] text-muted-foreground">no image</span>
-          )}
+          <ProductImage item={card} lazy placeholder className="max-h-full max-w-full object-contain mix-blend-multiply" />
         </div>
         <div className="flex min-w-0 flex-1 flex-col justify-center gap-1.5 py-1.5 pr-2.5">
           <div className="flex items-start justify-between gap-2">

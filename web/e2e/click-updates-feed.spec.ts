@@ -36,12 +36,20 @@ async function hv(page: Page) {
   return Number(await page.locator("[data-testid=feed-home] [data-testid=hv]").textContent());
 }
 
+async function showUserContext(page: Page) {
+  await page.getByRole("button", { name: "Explore pipeline" }).click();
+  await page.getByRole("tab", { name: "User context" }).click();
+  await expect(page.getByTestId("history")).toBeAttached();
+}
+
 test("clicking an item changes the next home feed", async ({ page }) => {
   await page.goto(`/?user=${USER}`);
   await expect(page.getByTestId("feed-home")).toHaveAttribute("data-request-id", /.+/);
   await expect(page.getByTestId("rec-tile").first()).toBeVisible();
   // Read before any impression can have been sent (1 s visible + up to 2 s until the flush).
   const seenBefore = await seen24h(page);
+  await page.getByRole("button", { name: "System Explorer" }).click();
+  await showUserContext(page);
   const hvBefore = await hv(page);
   const historyBefore = await history(page);
   const before = await tiles(page);
@@ -68,6 +76,7 @@ test("clicking an item changes the next home feed", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByTestId("feed-home")).toHaveAttribute("data-request-id", /.+/);
   await expect(page.getByTestId("rec-tile").first()).toBeVisible();
+  await showUserContext(page);
   expect(await hv(page)).toBe(hvBefore + 1);
   const historyAfter = await history(page);
   expect(historyAfter[0]).toBe(target!.id);
@@ -76,6 +85,8 @@ test("clicking an item changes the next home feed", async ({ page }) => {
   const fromClick = after.filter((t) => t.via.includes(target!.id));
   expect(fromClick.length, "ItemCF candidates seeded by the clicked item").toBeGreaterThan(0);
   expect(after.map((t) => t.id)).not.toContain(target!.id); // clicked = seen in the last 24 h
+  await page.getByRole("tab", { name: "Pipeline" }).click();
+  await page.getByRole("button", { name: /Filtering & diversity/ }).click();
   const filteredAsSeen = Number(
     await page.locator("[data-testid=feed-home] [data-testid=filter-seen]").textContent(),
   );
@@ -88,7 +99,8 @@ test("clicking an item changes the next home feed", async ({ page }) => {
       user: USER,
       clicked: target!.id,
       hv: [hvBefore, hvBefore + 1],
-      new_items_in_top20: changed,
+      page_size: after.length,
+      new_items_on_first_page: changed,
       filtered_as_seen: filteredAsSeen,
       items_from_clicked_item: fromClick.map((t) => t.id),
     }),

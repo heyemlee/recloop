@@ -614,22 +614,28 @@ func (q *Queries) ReportClickDays(ctx context.Context, arg ReportClickDaysParams
 }
 
 const reportImpressionDays = `-- name: ReportImpressionDays :many
-SELECT sl.day, count(DISTINCT i.impression_id)::int AS impressions
-FROM (
-  SELECT s.event_day AS day, s.request_id, (it ->> 'pos')::int AS pos
+WITH shown AS (
+  SELECT DISTINCT ON (s.event_day, i.impression_id)
+         s.event_day AS day, i.impression_id,
+         (it ->> 'pctr_ppm')::int AS pctr_ppm, s.payload ->> 'pctr_model' AS pctr_model
   FROM events_raw AS s
   CROSS JOIN LATERAL jsonb_array_elements(s.payload -> 'items') AS it
+  JOIN events_raw AS i
+    ON i.request_id = s.request_id AND i.type = 'impression'
+   AND i.impression_id = s.request_id::text || ':' || (it ->> 'pos')::int
+   AND i.event_day BETWEEN $1::date AND $2::date + 1
   WHERE s.type = 'served'
     AND s.event_day BETWEEN $1::date AND $2::date
     AND s.payload -> 'items' @> jsonb_build_array(jsonb_build_object('campaign_id', $3::bigint))
     AND (it ->> 'campaign_id')::bigint = $3::bigint
-) AS sl
-JOIN events_raw AS i
-  ON i.request_id = sl.request_id AND i.type = 'impression'
- AND i.impression_id = sl.request_id::text || ':' || sl.pos
- AND i.event_day BETWEEN $1::date AND $2::date + 1
-GROUP BY sl.day
-ORDER BY sl.day
+)
+SELECT day, count(*)::int AS impressions,
+       count(pctr_ppm)::int AS predictions,
+       COALESCE(sum(pctr_ppm), 0)::bigint AS prediction_sum,
+       COALESCE(bool_or(pctr_model = 'fixed' AND pctr_ppm IS NOT NULL), false)::boolean AS pctr_fixed
+FROM shown
+GROUP BY day
+ORDER BY day
 `
 
 type ReportImpressionDaysParams struct {
@@ -639,8 +645,11 @@ type ReportImpressionDaysParams struct {
 }
 
 type ReportImpressionDaysRow struct {
-	Day         pgtype.Date
-	Impressions int32
+	Day           pgtype.Date
+	Impressions   int32
+	Predictions   int32
+	PredictionSum int64
+	PctrFixed     bool
 }
 
 // Sponsored impressions: impression events of the positions where a served record had this
@@ -648,6 +657,8 @@ type ReportImpressionDaysRow struct {
 // Impression events of late-evening requests may land on the next day. It starts from the
 // campaign's slots and looks their impressions up by request (indexed): starting from every
 // impression of the period took 26 s on 3.9 M events_raw rows, this 1.7 s.
+// Deduplicate before summing auction scores so a repeated impression cannot skew the mean.
+// An older slot without a score still counts towards the observed CTR.
 func (q *Queries) ReportImpressionDays(ctx context.Context, arg ReportImpressionDaysParams) ([]ReportImpressionDaysRow, error) {
 	rows, err := q.db.Query(ctx, reportImpressionDays, arg.FromDay, arg.ToDay, arg.CampaignID)
 	if err != nil {
@@ -657,7 +668,13 @@ func (q *Queries) ReportImpressionDays(ctx context.Context, arg ReportImpression
 	var items []ReportImpressionDaysRow
 	for rows.Next() {
 		var i ReportImpressionDaysRow
-		if err := rows.Scan(&i.Day, &i.Impressions); err != nil {
+		if err := rows.Scan(
+			&i.Day,
+			&i.Impressions,
+			&i.Predictions,
+			&i.PredictionSum,
+			&i.PctrFixed,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

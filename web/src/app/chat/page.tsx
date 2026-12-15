@@ -4,10 +4,11 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import { ChatItemCard } from "@/components/chat-card";
-import { ArrowUpIcon } from "@/components/icons";
+import { ArrowUpIcon, ArrowUpRightIcon, SparkIcon } from "@/components/icons";
 import { STAGE_LABEL, streamChat, type ChatCard, type ChatDone, type ChatReply } from "@/lib/chat";
 import { newEvent, sendNow } from "@/lib/events";
 import { useUser } from "@/lib/user";
+import { cn } from "@/lib/utils";
 
 // Shopping assistant (design §10, §22.1): each message is one turn of the agent. Items come as
 // cards; prices, titles and compatibility come from the listings, a sponsored item carries its
@@ -24,11 +25,9 @@ type Turn = {
 };
 
 const EXAMPLES = [
-  "Ink cartridges for my Canon PIXMA MG3620 under $25",
-  "Genuine toner cartridges for my Brother HL-2240",
-  "Pilot gel pens, please.",
-  "I loved the gel pens I bought last time. More from the same brand, please.",
-  "post-its for my desk",
+  { text: "Ink for my Canon PIXMA MG3620 under $25", image: "/studio/ink-color.webp" },
+  { text: "Gel pens from the brand I bought last time", image: "/studio/gel.webp" },
+  { text: "Sticky notes for my desk under $10", image: "/studio/notes.webp" },
 ];
 
 function Debug({ turn }: { turn: Turn }) {
@@ -59,7 +58,10 @@ function Debug({ turn }: { turn: Turn }) {
       )}
       {r.ads && (
         <div>
-          ads: {r.ads.called ? `${r.ads.candidates} candidates · ${r.ads.outcome ?? "failed"}` : "not asked (no candidate)"}
+          ads:{" "}
+          {r.ads.called
+            ? `${r.ads.candidates} candidates · ${r.ads.outcome ?? "failed"}`
+            : "not asked (no candidate)"}
         </div>
       )}
       <div>degraded {r.degraded.length ? r.degraded.join(", ") : "none"}</div>
@@ -76,6 +78,7 @@ export default function ChatPage() {
   const { userId, debug } = useUser();
   const router = useRouter();
   const [turns, setTurns] = useState<Turn[]>([]);
+  const empty = turns.length === 0;
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const nextId = useRef(1);
@@ -84,7 +87,7 @@ export default function ChatPage() {
   const asked = useRef(false);
 
   useEffect(() => {
-    bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    if (turns.length) bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [turns]);
   useEffect(() => () => abort.current?.abort(), []);
 
@@ -168,25 +171,40 @@ export default function ChatPage() {
       <main className="mx-auto mt-9 flex w-full max-w-[720px] flex-1 flex-col gap-2">
         <h1 className="text-xl leading-tight font-semibold tracking-[-0.05em]">Shopping assistant</h1>
         <p className="text-sm text-muted-foreground" data-testid="chat-unavailable">
-          The shopping assistant is not part of this deployment. It runs with the local compose setup;
-          this store runs on the Kubernetes deployment, which has the recommendation services only.
+          The shopping assistant is not part of this deployment. It runs with the local compose setup; this store runs
+          on the Kubernetes deployment, which has the recommendation services only.
         </p>
       </main>
     );
   }
 
   return (
-    <main className="mx-auto mt-9 flex w-full max-w-[720px] flex-1 flex-col gap-10">
-      <div className="flex flex-col gap-1.5">
-        <h1 className="text-xl leading-tight font-semibold tracking-[-0.05em]">Shopping assistant</h1>
-        <p className="text-sm text-muted-foreground">
-          Prices and compatibility come from the listings, never from the model.
-        </p>
-      </div>
-
-      <div className="flex flex-1 flex-col gap-10" data-testid="chat-turns">
+    <main
+      data-chat=""
+      className={cn(
+        "mx-auto flex w-full max-w-[720px] flex-1 flex-col",
+        empty ? "justify-center gap-5 py-8 sm:gap-6 sm:pb-[10dvh]" : "gap-4 pt-6",
+      )}
+    >
+      {empty ? (
+        <h1 className="flex flex-col items-center gap-3 text-center text-3xl font-semibold tracking-[-0.05em] text-balance text-primary sm:text-[40px] sm:leading-tight">
+          <SparkIcon className="size-10 text-brand" />
+          What can I help you find?
+        </h1>
+      ) : (
+        <h1 className="flex items-center gap-2 text-lg font-semibold tracking-[-0.035em] text-primary">
+          <SparkIcon className="size-5 text-brand" />
+          AI Assistant
+        </h1>
+      )}
+      <div className={cn("flex flex-1 flex-col gap-6", empty && "hidden")} data-testid="chat-turns">
         {turns.map((t) => (
-          <section key={t.id} className="flex flex-col gap-4" data-testid="chat-turn" data-reply-id={t.reply?.reply_id}>
+          <section
+            key={t.id}
+            className="flex flex-col gap-4"
+            data-testid="chat-turn"
+            data-reply-id={t.reply?.reply_id}
+          >
             <div className="max-w-[80%] self-end rounded-[20px] bg-primary px-[18px] py-[11px] leading-[1.38] tracking-[-0.031em] text-primary-foreground">
               {t.message}
             </div>
@@ -231,27 +249,16 @@ export default function ChatPage() {
             )}
           </section>
         ))}
-        <div ref={bottom} />
+        <div ref={bottom} className="scroll-mb-28" />
       </div>
 
-      <div className="sticky bottom-0 -mx-2 flex flex-col gap-3 bg-linear-to-t from-background from-70% to-transparent px-2 pt-6 pb-5">
-        {turns.length === 0 && (
-          <div className="flex flex-wrap gap-2">
-            {EXAMPLES.map((ex) => (
-              <button
-                key={ex}
-                type="button"
-                onClick={() => void send(ex)}
-                disabled={busy || userId === null}
-                className="rounded-full border bg-card px-4 py-2 text-sm shadow-pill transition-colors hover:bg-muted disabled:opacity-50"
-              >
-                {ex}
-              </button>
-            ))}
-          </div>
+      <div
+        className={cn(
+          !empty && "sticky bottom-0 -mx-2 bg-linear-to-t from-background from-70% to-transparent px-2 pt-4 pb-4",
         )}
+      >
         <form
-          className="flex h-16 items-center gap-3 rounded-full border border-black/10 bg-card py-2 pr-2 pl-7 shadow-float"
+          className="flex h-16 items-center gap-3 rounded-full border border-input bg-card py-2 pr-2 pl-6 shadow-float focus-within:border-brand focus-within:ring-4 focus-within:ring-brand/10"
           onSubmit={(e) => {
             e.preventDefault();
             void send(draft);
@@ -261,7 +268,7 @@ export default function ChatPage() {
             data-testid="chat-input"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
-            placeholder="What are you shopping for today?"
+            placeholder={empty ? "Describe what you need" : "Ask another question"}
             maxLength={2000}
             aria-label="Message"
             className="min-w-0 flex-1 bg-transparent text-base tracking-[-0.031em] outline-none placeholder:text-muted-foreground"
@@ -270,12 +277,33 @@ export default function ChatPage() {
             type="submit"
             aria-label="Send"
             disabled={busy || userId === null || !draft.trim()}
-            className="flex size-12 shrink-0 items-center justify-center rounded-full bg-brand text-white shadow-brand transition-colors hover:bg-brand/90 disabled:bg-[#cccccc] disabled:shadow-none"
+            className="flex size-12 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary text-white transition-colors hover:bg-brand disabled:cursor-default disabled:bg-input"
           >
             <ArrowUpIcon className="size-5" />
           </button>
         </form>
       </div>
+      {empty && (
+        <div role="group" aria-label="Suggested questions" className="grid gap-3 sm:grid-cols-3">
+          {EXAMPLES.map(({ text, image }) => (
+            <button
+              key={text}
+              type="button"
+              onClick={() => void send(text)}
+              disabled={busy || userId === null}
+              className="group grid cursor-pointer grid-cols-[auto_1fr_auto] items-center gap-3 rounded-[20px] border border-border/70 bg-card p-3.5 text-left text-sm leading-snug font-medium transition hover:border-brand/30 hover:shadow-card focus-visible:outline-2 disabled:opacity-50 sm:grid-cols-[1fr_auto] sm:gap-y-2 sm:p-4"
+            >
+              <span
+                aria-hidden="true"
+                className="size-12 bg-contain bg-center bg-no-repeat mix-blend-multiply sm:size-16"
+                style={{ backgroundImage: `url(${image})` }}
+              />
+              <span className="sm:col-span-2 sm:row-start-2">{text}</span>
+              <ArrowUpRightIcon className="size-4 text-muted-foreground group-hover:text-brand sm:col-start-2 sm:row-start-1 sm:self-start" />
+            </button>
+          ))}
+        </div>
+      )}
     </main>
   );
 }

@@ -5,7 +5,7 @@ import { useState } from "react";
 
 import { cn } from "@/lib/utils";
 
-import { ArrowRightIcon } from "./icons";
+import { ArrowUpIcon, SparkIcon } from "./icons";
 
 /**
  * The search pill of the store pages. There is no keyword search: what is typed goes to the
@@ -20,8 +20,8 @@ export function AskBar({ size = "md", className }: { size?: "md" | "lg"; classNa
     <form
       role="search"
       className={cn(
-        "flex w-full items-center gap-3 rounded-full border border-black/10 bg-card shadow-float",
-        size === "lg" ? "h-16 max-w-[600px] py-2 pr-2 pl-7" : "h-14 max-w-[520px] py-1 pr-1 pl-6",
+        "flex w-full items-center gap-3 rounded-full border border-input bg-card shadow-float transition-colors focus-within:border-brand focus-within:ring-4 focus-within:ring-brand/10",
+        size === "lg" ? "h-16 max-w-[600px] py-2 pr-2 pl-5" : "h-14 max-w-[520px] py-1 pr-1 pl-5",
         className,
       )}
       onSubmit={(e) => {
@@ -30,21 +30,22 @@ export function AskBar({ size = "md", className }: { size?: "md" | "lg"; classNa
         if (q) router.push(`/chat?q=${encodeURIComponent(q)}`);
       }}
     >
+      <SparkIcon className="size-5 shrink-0 text-brand max-[360px]:hidden" />
       <input
         data-testid="ask-input"
         value={text}
         onChange={(e) => setText(e.target.value)}
         maxLength={2000}
-        placeholder="What are you shopping for today?"
+        placeholder="What are you shopping for?"
         aria-label="Ask the shopping assistant"
         className="min-w-0 flex-1 bg-transparent text-base tracking-[-0.031em] outline-none placeholder:text-muted-foreground"
       />
       <button
         type="submit"
         aria-label="Ask the assistant"
-        className="flex size-12 shrink-0 items-center justify-center rounded-full bg-brand text-white shadow-brand transition-colors hover:bg-brand/90"
+        className="flex size-12 shrink-0 items-center justify-center rounded-full bg-primary text-white transition-colors hover:bg-brand"
       >
-        <ArrowRightIcon className="size-5" />
+        <ArrowUpIcon className="size-5" />
       </button>
     </form>
   );

@@ -173,10 +173,11 @@ func TestCampaignReport(t *testing.T) {
 	served := time.Now().UTC()
 	payload, _ := json.Marshal(map[string]any{
 		"model_ver": "test", "exp": map[string]any{"recall": map[string]any{"variant": "control"}}, "config_version": 1,
+		"pctr_model": "fixed",
 		"items": []map[string]any{
 			{"item_id": 2, "pos": 1, "slot": "organic"},
-			{"item_id": 5, "pos": 3, "slot": "sponsored", "campaign_id": c.ID, "price": 31},
-			{"item_id": 5, "pos": 9, "slot": "sponsored", "campaign_id": c.ID, "price": 25},
+			{"item_id": 5, "pos": 3, "slot": "sponsored", "campaign_id": c.ID, "price": 31, "pctr_ppm": 12500},
+			{"item_id": 5, "pos": 9, "slot": "sponsored", "campaign_id": c.ID, "price": 25, "pctr_ppm": 20000},
 		},
 	})
 	p, err := events.Served(1, rid, payload)
@@ -187,6 +188,7 @@ func TestCampaignReport(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.post(event("impression", 1, 5, events.ImpressionID(rid, 3)), event("impression", 1, 2, events.ImpressionID(rid, 1)))
+	f.post(event("impression", 1, 5, events.ImpressionID(rid, 3))) // repeated view, same slot
 	click := func(pos int, price int32, delay time.Duration) billing.Result {
 		t.Helper()
 		claims := adtoken.Claims{RequestID: rid, Position: pos, CampaignID: c.ID, ItemID: 5, PriceCents: price, UserID: 1}
@@ -220,6 +222,11 @@ func TestCampaignReport(t *testing.T) {
 	if len(rep.Days) != 1 || d.Impressions != 1 || d.Clicks != 1 || d.BilledCents != 31 || d.SpentCents != 31 ||
 		d.RepeatClicks != 1 || d.ExpiredClicks != 1 || d.CTR == nil || *d.CTR != 1 || *d.AvgCPCCents != 31 {
 		t.Fatalf("report %+v", d)
+	}
+	for _, row := range []store.ReportDay{rep.Days[0], d} {
+		if row.PredCTR == nil || *row.PredCTR != 0.0125 || !row.PCTRFixed {
+			t.Fatalf("expected only the displayed slot's prediction: %+v", row)
+		}
 	}
 	if code, _ := f.call("GET", fmt.Sprintf("/v1/campaigns/%d/report?from=2026-01-01&to=2026-12-31", c.ID), nil, nil, nil); code != 400 {
 		t.Fatalf("a year of report: %d", code)
