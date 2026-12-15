@@ -8,6 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ProductImage } from "@/components/product-image";
 import { RecFeed } from "@/components/rec-feed";
 import { formatPrice, getItem } from "@/lib/api";
+import { decodeEntities } from "@/lib/entities";
 import { newEvent, sendNow } from "@/lib/events";
 import { productPhoto } from "@/lib/product-photo";
 import type { Item } from "@/lib/types";
@@ -83,7 +84,7 @@ export function ItemView() {
                 {[item.brand, (item.categories ?? []).slice(1).at(-1)].filter(Boolean).join(" · ")}
               </p>
               <h1 data-testid="item-title" className="text-[28px] leading-[1.14] font-semibold tracking-[-0.05em] text-balance">
-                {item.title}
+                {decodeEntities(item.title)}
               </h1>
               {debug && (
                 <p className="font-mono text-[11px] tracking-normal text-muted-foreground">
@@ -115,14 +116,14 @@ export function ItemView() {
                 {(item.features ?? []).slice(0, 6).map((f, i) => (
                   <li key={i} className="flex gap-2.5">
                     <span aria-hidden="true" className="mt-[7px] size-[5px] shrink-0 rounded-full bg-foreground" />
-                    {f}
+                    {decodeEntities(f)}
                   </li>
                 ))}
               </ul>
             )}
             {item.description && (
               <p className="line-clamp-6 max-w-[560px] text-sm leading-[1.57] whitespace-pre-line text-muted-foreground">
-                {item.description}
+                {decodeEntities(item.description)}
               </p>
             )}
           </div>

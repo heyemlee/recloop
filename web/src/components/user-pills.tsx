@@ -3,6 +3,7 @@
 import { Popover } from "@base-ui/react/popover";
 import { useEffect, useRef, useState } from "react";
 
+import { decodeEntities } from "@/lib/entities";
 import { distinctPhotoSources } from "@/lib/product-photo";
 import type { DemoUser } from "@/lib/types";
 import { useUser } from "@/lib/user";
@@ -46,9 +47,12 @@ function activityName(title: string) {
 function RecentActivity({ titles }: { titles: string[] }) {
   const [expanded, setExpanded] = useState<number | null>(null);
   const expandedRow = useRef<HTMLButtonElement>(null);
+  // `title` stays as sent (productPhoto decodes it itself); the row reads `shown`, its HTML
+  // entities decoded.
   const items = titles.slice(0, 3).map((title) => {
-    const photo = HISTORY_PHOTOS.find((phrase) => title.toLowerCase().includes(phrase));
-    return { title, image_url: photo ? `/studio/${photo.replaceAll(" ", "-")}.webp` : undefined };
+    const shown = decodeEntities(title);
+    const photo = HISTORY_PHOTOS.find((phrase) => shown.toLowerCase().includes(phrase));
+    return { title, shown, image_url: photo ? `/studio/${photo.replaceAll(" ", "-")}.webp` : undefined };
   });
   const photos = distinctPhotoSources([items]);
 
@@ -62,10 +66,10 @@ function RecentActivity({ titles }: { titles: string[] }) {
       <h3 className="mb-1.5 text-xs font-medium text-muted-foreground">Recent activity</h3>
       <ul>
         {items.map((item, index) => {
-          const { title } = item;
-          const name = activityName(title);
+          const { shown } = item;
+          const name = activityName(shown);
           const open = expanded === index;
-          const expandable = name !== title || title.length > 32;
+          const expandable = name !== shown || shown.length > 32;
           const content = (
             <>
               <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-background p-1">
@@ -75,7 +79,7 @@ function RecentActivity({ titles }: { titles: string[] }) {
                 </span>
               </span>
               <span className={cn("min-w-0 flex-1 [overflow-wrap:anywhere]", !open && expandable && "line-clamp-2")}>
-                {open ? title : name}
+                {open ? shown : name}
               </span>
             </>
           );

@@ -5,10 +5,13 @@ import { useMemo } from "react";
 
 import { formatPrice } from "@/lib/api";
 import { cutoutOf, useCutoutsJudged } from "@/lib/cutout";
+import { decodeEntities } from "@/lib/entities";
 import type { RecItem } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 import { ProductImage } from "./product-image";
+
+const titleOf = (rec: RecItem) => decodeEntities(rec.item?.title ?? `Item ${rec.item_id}`);
 
 // One scene: three cut-outs placed from the centre, and a card on each side.
 const CUTOUTS = [
@@ -46,7 +49,7 @@ function SideCard({ photo, side, onOpen }: { photo: Photo; side: "left" | "right
         />
       </span>
       <span className="flex flex-col gap-0.5 px-1.5 pb-1.5">
-        <span className="truncate text-[13px] font-medium">{rec.item?.title ?? `Item ${rec.item_id}`}</span>
+        <span className="truncate text-[13px] font-medium">{titleOf(rec)}</span>
         <span className="text-xs text-muted-foreground">{formatPrice(rec.item?.price_cents)}</span>
       </span>
     </Link>
@@ -76,7 +79,7 @@ function Scene({
             key={rec.impression_id}
             href={`/items/${rec.item_id}`}
             onClick={(e) => open(e, rec, onOpen)}
-            aria-label={rec.item?.title ?? `Item ${rec.item_id}`}
+            aria-label={titleOf(rec)}
             className={cn("rl-cutout absolute", c.bob)}
             style={{ left: c.left, top: c.top, width: c.size, height: c.size }}
           >

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef } from "react";
 
 import { formatPrice } from "@/lib/api";
+import { decodeEntities } from "@/lib/entities";
 import { trackImpression } from "@/lib/events";
 import { displayName, scoreLabel } from "@/lib/explorer";
 import type { RecItem, RecResponse } from "@/lib/types";
@@ -113,7 +114,7 @@ export function ItemTile({
         </div>
         <div className="flex flex-col gap-1 px-1">
           <div className="line-clamp-2 min-h-[2lh] text-sm leading-[1.35] font-medium [overflow-wrap:anywhere]">
-            {it?.title ?? `Item ${rec.item_id}`}
+            {decodeEntities(it?.title ?? `Item ${rec.item_id}`)}
           </div>
           <div className="text-sm leading-[1.35] text-muted-foreground [overflow-wrap:anywhere]">
             {it?.brand ? `${it.brand} · ` : ""}

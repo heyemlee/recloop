@@ -4,6 +4,7 @@ import { Tabs } from "@base-ui/react/tabs";
 import { useId, useState } from "react";
 
 import { formatPrice } from "@/lib/api";
+import { decodeEntities } from "@/lib/entities";
 import { displayName, milliseconds, rankerName, traceJSON } from "@/lib/explorer";
 import type { AdsDebug, Debug, RecResponse } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -31,7 +32,7 @@ function UserContext({ trace, unavailable }: { trace: Debug; unavailable: boolea
         {trace.history?.map((h, index) => (
           <li key={index} data-item-id={h.item_id} className="flex items-baseline gap-4 py-2.5">
             <span className="w-10 shrink-0 font-mono text-xs text-muted-foreground">{h.item_id}</span>
-            <span>{h.title}</span>
+            <span>{decodeEntities(h.title)}</span>
           </li>
         ))}
       </ol>

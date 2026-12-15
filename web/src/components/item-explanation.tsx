@@ -1,6 +1,7 @@
 import { Dialog } from "@base-ui/react/dialog";
 
 import { formatPrice } from "@/lib/api";
+import { decodeEntities } from "@/lib/entities";
 import { displayName, itemReason, scoreLabel } from "@/lib/explorer";
 import type { RecItem, RecResponse } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -128,7 +129,7 @@ export function ItemExplanation({ rec, resp, photos, debug }: Props & { photos: 
             />
             <div className="min-w-0">
               <p className="line-clamp-3 text-sm font-semibold [overflow-wrap:anywhere]">
-                {rec.item?.title ?? "Product"}
+                {decodeEntities(rec.item?.title ?? "Product")}
               </p>
               <p className="mt-1 text-sm text-muted-foreground">{formatPrice(rec.item?.price_cents)}</p>
             </div>

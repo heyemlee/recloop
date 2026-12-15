@@ -7,6 +7,7 @@ import { ChatItems } from "@/components/chat-card";
 import { DebugShopper } from "@/components/debug-shopper";
 import { ArrowUpIcon, ArrowUpRightIcon, SparkIcon } from "@/components/icons";
 import { STAGE_LABEL, streamChat, type ChatCard, type ChatDone, type ChatReply } from "@/lib/chat";
+import { decodeEntities } from "@/lib/entities";
 import { newEvent, sendNow } from "@/lib/events";
 import { useUser } from "@/lib/user";
 import { cn } from "@/lib/utils";
@@ -216,7 +217,7 @@ export default function ChatPage() {
               <>
                 {t.reply.intro.map((line, i) => (
                   <p key={i} className="leading-[1.38] tracking-[-0.031em]">
-                    {line}
+                    {decodeEntities(line)}
                   </p>
                 ))}
                 {(t.reply.items.length > 0 || t.reply.sponsored) && (
@@ -226,7 +227,7 @@ export default function ChatPage() {
                 )}
                 {t.reply.footer.map((line, i) => (
                   <p key={i} className="text-xs leading-[1.4] text-muted-foreground">
-                    {line}
+                    {decodeEntities(line)}
                   </p>
                 ))}
                 {debug && <Debug turn={t} />}

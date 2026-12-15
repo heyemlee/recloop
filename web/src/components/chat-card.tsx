@@ -5,6 +5,7 @@ import { useRef } from "react";
 
 import { formatPrice } from "@/lib/api";
 import type { ChatCard, ChatReply } from "@/lib/chat";
+import { decodeEntities } from "@/lib/entities";
 import { distinctPhotoSources } from "@/lib/product-photo";
 import { cn } from "@/lib/utils";
 
@@ -69,7 +70,7 @@ function ChatItemCard({
         </div>
         <div className="flex min-w-0 flex-1 flex-col justify-center gap-1.5 py-1.5 pr-2.5">
           <div className="flex items-start justify-between gap-2">
-            <span className="line-clamp-2 text-sm leading-[1.29] font-medium">{card.title}</span>
+            <span className="line-clamp-2 text-sm leading-[1.29] font-medium">{decodeEntities(card.title)}</span>
             {sponsored && (
               <span
                 data-testid="sponsored-label"
@@ -93,10 +94,10 @@ function ChatItemCard({
               className={cn("flex items-start gap-1.5 text-xs", confirmed ? "font-medium" : "text-muted-foreground")}
             >
               {confirmed ? <CheckCircleIcon className="mt-px size-3.5 shrink-0" /> : <HelpCircleIcon className="mt-px size-3.5 shrink-0" />}
-              <span className="min-w-0 [overflow-wrap:anywhere]">{card.compat.line}</span>
+              <span className="min-w-0 [overflow-wrap:anywhere]">{decodeEntities(card.compat.line)}</span>
             </div>
           )}
-          <div className="text-xs leading-[1.4] text-muted-foreground">{card.reason}</div>
+          <div className="text-xs leading-[1.4] text-muted-foreground">{decodeEntities(card.reason)}</div>
         </div>
       </Link>
       {debug && (

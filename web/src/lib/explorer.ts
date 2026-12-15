@@ -1,3 +1,4 @@
+import { decodeEntities } from "./entities";
 import type { RecItem, RecResponse } from "./types";
 
 const names: Record<string, string> = {
@@ -38,7 +39,7 @@ export function itemReason(rec: RecItem, resp: RecResponse) {
   const via = rec.sources.find((hit) => hit.source === "itemcf")?.via;
   const seed = resp.debug?.history?.find((entry) => entry.item_id === via);
   if (seed)
-    return `Shoppers interested in “${seed.title}” from your recent history also showed interest in this item.`;
+    return `Shoppers interested in “${decodeEntities(seed.title)}” from your recent history also showed interest in this item.`;
   if (rec.sources.some((hit) => hit.source === "sasrec" || hit.source === "gen" || hit.source === "itemcf")) {
     return "This item matches patterns in your recent shopping activity.";
   }

@@ -1,8 +1,11 @@
 /**
  * Category illustrations for the demo. Recommendation cards and assistant results
  * share titles, but only the item endpoint has a category path. Use the same title
- * rules everywhere and leave unknown products on their catalog photo.
+ * rules everywhere and leave unknown products on their catalog photo. The rules read the
+ * title as shown, its HTML entities decoded.
  */
+import { decodeEntities } from "./entities";
+
 type Product = { title: string; image_url?: string | null };
 
 function illustration(title: string): string | undefined {
@@ -124,7 +127,7 @@ function illustration(title: string): string | undefined {
 
 /** Only resolves a URL for rendering. Never write it to a product, trace or event. */
 export function productPhoto(item: Product | null | undefined) {
-  const name = item && illustration(item.title);
+  const name = item && illustration(decodeEntities(item.title));
   return name ? `/studio/${name}.webp` : item?.image_url || undefined;
 }
 
